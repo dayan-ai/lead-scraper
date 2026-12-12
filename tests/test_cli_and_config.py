@@ -102,3 +102,50 @@ def test_cli_rejects_unknown_arguments():
     with pytest.raises(SystemExit) as exc:
         main(["run", "--source", "linkedin"], settings=Settings())
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("flag", ["--out", "--report"])
+def test_unwritable_output_fails_before_the_run(flag, tmp_path, capsys):
+    # Audit probe P1: a missing --out folder failed only after the run (and any Sheets append), exit 1.
+    missing = tmp_path / "missing" / "file"
+    argv = ["run", "--out", str(tmp_path / "leads.csv"), flag, str(missing)]
+    assert main(argv, settings=Settings()) == 2
+    captured = capsys.readouterr()
+    assert f"{flag}: folder does not exist" in captured.err and "Fetching" not in captured.err
+    assert not (tmp_path / "leads.csv").exists()
+
+
+def test_output_path_that_is_a_folder_is_refused(tmp_path, capsys):
+    assert main(["run", "--out", str(tmp_path)], settings=Settings()) == 2
+    assert "is a folder" in capsys.readouterr().err
+
+
+def test_invalid_environment_setting_exits_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)  # no .env here
+    monkeypatch.setenv("GROQ_MIN_INTERVAL_SECONDS", "inf")
+    assert main(["run", "--out", str(tmp_path / "x.csv")]) == 2
+    assert "GROQ_MIN_INTERVAL_SECONDS must be a number from 0 to 60" in capsys.readouterr().err
+
+
+def test_cli_warns_when_the_input_was_truncated(tmp_path, capsys):
+    big = tmp_path / "big.csv"
+    big.write_text("business_name\n" + "\n".join(f"Shop {i}" for i in range(10_001)) + "\n", encoding="utf-8")
+    code = main(["run", "--source", "csv", "--csv", str(big), "--enricher", "none", "-q", "--out", str(tmp_path / "o.csv")])
+    captured = capsys.readouterr()
+    assert code == 0 and "warning: the input was truncated" in captured.err
+    assert "note: only the first 10,000 data rows were read" in captured.out
+    assert "Fetching" not in captured.err  # -q hides progress
+
+
+def test_cli_sheet_option_dedupes_against_and_appends_to_the_sheet(tmp_path, monkeypatch, capsys):
+    from lead_scraper.models import Lead
+    from lead_scraper.sinks import SHEET_HEADERS, GoogleSheetSink
+    from tests.test_sinks import FakeWorksheet
+
+    ws = FakeWorksheet([list(SHEET_HEADERS)])
+    GoogleSheetSink(ws).append([Lead(business_name="Known", website="https://brightsmile-dental.example")])
+    monkeypatch.setattr(GoogleSheetSink, "open", classmethod(lambda cls, path, name: cls(ws)))
+    settings = Settings(google_sheet_name="Leads")
+    assert main(["run", "--sheet", "--max-results", "100", "--out", str(tmp_path / "o.csv")], settings=settings) == 0
+    assert "saved_to_sheet=18" in capsys.readouterr().out  # 19 new on the sample, 1 already in the sheet
+    assert len(ws.values) == 1 + 1 + 18
