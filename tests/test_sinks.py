@@ -135,3 +135,41 @@ def test_append_is_retried_after_a_refused_429():
     ws = FlakyAppendWorksheet(429)
     assert GoogleSheetSink(ws, sleep=lambda _s: None).append([Lead(business_name="Acme")]) == 1
     assert ws.calls == 2 and len(ws.appended) == 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "\uff1d1+1",  # full-width equals sign (audit probe F2)
+        "\uff0bcmd",  # full-width plus
+        "\u200b=1+1",  # zero-width space first
+        "\u00a0=1+1",  # no-break space first
+        "\u202e=1+1",  # bidi override first
+        "\n=1+1",
+    ],
+)
+def test_disguised_formulas_are_neutralised(value):
+    assert spreadsheet_safe(value) == "'" + value
+
+
+def test_phone_numbers_keep_their_plus_but_formulas_in_the_phone_column_do_not():
+    assert spreadsheet_safe("+44 20 7946 0958", is_phone=True) == "+44 20 7946 0958"
+    assert spreadsheet_safe("+1 (512) 555-0101", is_phone=True) == "+1 (512) 555-0101"
+    assert spreadsheet_safe("+cmd|' /C calc'!A0", is_phone=True).startswith("'")
+    assert spreadsheet_safe("+44 20 7946 0958") == "'+44 20 7946 0958"  # other columns: always prefixed
+    lead = Lead(business_name="+44 Fish Bar", phone="+44 20 7946 0958")
+    row = next(csv.DictReader(io.StringIO(leads_to_csv([lead]))))
+    assert row["phone"] == "+44 20 7946 0958" and row["business_name"] == "'+44 Fish Bar"
+    ws = FakeWorksheet([list(SHEET_HEADERS)])
+    GoogleSheetSink(ws).append([lead])
+    assert ws.appended[0][0][0][:4] == ["'+44 Fish Bar", "", "", "+44 20 7946 0958"]
+
+
+def test_reading_back_removes_only_the_apostrophe_this_tool_added(tmp_path):
+    names = ["'Til Midnight Diner", "=SUM(A1)", "'=already quoted"]
+    path = tmp_path / "out.csv"
+    write_csv([Lead(business_name=name) for name in names], path)
+    assert [lead.business_name for lead in read_leads_csv(path)] == names
+    ws = FakeWorksheet([list(SHEET_HEADERS)])
+    GoogleSheetSink(ws).append([Lead(business_name=name) for name in names])
+    assert [lead.business_name for lead in GoogleSheetSink(ws).existing_leads()] == names

@@ -17,7 +17,7 @@ from typing import Any
 
 from .http_policy import is_rate_limited, with_retries
 from .models import FIELD_NAMES, Lead, LeadValidationError, lead_from_mapping
-from .sanitize import safe_row, spreadsheet_safe
+from .sanitize import safe_row, spreadsheet_safe, unescape_cell
 
 logger = logging.getLogger(__name__)
 
@@ -74,15 +74,15 @@ def read_leads_csv(path: str | Path) -> list[Lead]:
         for row in csv.DictReader(handle):
             try:
                 leads.append(
-                    lead_from_mapping({k: (v or "").lstrip("'") for k, v in row.items()}, source=row.get("source") or "")
+                    lead_from_mapping({k: unescape_cell(v or "") for k, v in row.items()}, source=row.get("source") or "")
                 )
             except LeadValidationError:
                 continue
         return leads
 
 
-def _cell(value: Any) -> str:
-    return "" if value is None else str(spreadsheet_safe(value if isinstance(value, str) else str(value)))
+def _cell(field_name: str, value: Any) -> str:
+    return "" if value is None else str(spreadsheet_safe(str(value), is_phone=field_name == "phone"))
 
 
 class GoogleSheetSink:
@@ -142,7 +142,7 @@ class GoogleSheetSink:
         leads = []
         for row in values[1:]:
             record = {
-                _HEADER_TO_FIELD[h]: (row[i] if i < len(row) else "").lstrip("'")
+                _HEADER_TO_FIELD[h]: unescape_cell(row[i] if i < len(row) else "")
                 for i, h in enumerate(header)
                 if h in _HEADER_TO_FIELD
             }
@@ -155,7 +155,7 @@ class GoogleSheetSink:
     def append(self, leads: Sequence[Lead]) -> int:
         if not leads:
             return 0
-        rows = [[_cell(lead.to_row()[name]) for name in FIELD_NAMES] for lead in leads]
+        rows = [[_cell(name, value) for name, value in lead.to_row().items()] for lead in leads]
         self._call(lambda: self._ws.append_rows(rows, value_input_option="RAW"), idempotent=False)
         return len(rows)
 
