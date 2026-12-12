@@ -13,7 +13,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, TypeVar, cast
 
 from .http_policy import is_rate_limited, with_retries
 from .models import FIELD_NAMES, Lead, LeadValidationError, lead_from_mapping
@@ -45,8 +45,23 @@ _HEADER_TO_FIELD = dict(zip(SHEET_HEADERS, FIELD_NAMES, strict=True))
 SHEETS_SCOPES = ("https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.readonly")
 
 
+T = TypeVar("T")
+
+
 class SinkError(RuntimeError):
     """A sink could not save (the message is safe to show to a user)."""
+
+
+class Worksheet(Protocol):
+    """The part of a gspread worksheet this module uses."""
+
+    def row_values(self, row: int, /) -> list[str]: ...
+
+    def update(self, *, values: list[list[str]], range_name: str, value_input_option: str) -> object: ...
+
+    def get_all_values(self) -> list[list[str]]: ...
+
+    def append_rows(self, values: list[list[str]], /, value_input_option: str) -> object: ...
 
 
 def leads_to_csv(leads: Iterable[Lead]) -> str:
@@ -91,7 +106,7 @@ class GoogleSheetSink:
 
     name = "google_sheets"
 
-    def __init__(self, worksheet: Any, *, sleep: Callable[[float], None] = time.sleep) -> None:
+    def __init__(self, worksheet: Worksheet, *, sleep: Callable[[float], None] = time.sleep) -> None:
         self._ws = worksheet
         self._sleep = sleep
 
@@ -103,15 +118,17 @@ class GoogleSheetSink:
             import gspread  # optional dependency
             from google.oauth2.service_account import Credentials
 
-            creds = Credentials.from_service_account_file(str(credentials_path), scopes=list(SHEETS_SCOPES))
-            return cls(gspread.authorize(creds).open(sheet_name).sheet1)
+            creds = Credentials.from_service_account_file(  # type: ignore[no-untyped-call]  # google-auth is untyped
+                str(credentials_path), scopes=list(SHEETS_SCOPES)
+            )
+            return cls(cast(Worksheet, gspread.authorize(creds).open(sheet_name).sheet1))  # gspread accepts 'RAW' strings
         except Exception as exc:  # noqa: BLE001
             raise SinkError(
                 f"Could not open Google Sheet '{sheet_name}' ({type(exc).__name__}). Share the sheet with the "
                 "service account's client_email and check the name."
             ) from exc
 
-    def _call(self, fn: Callable[[], Any], *, idempotent: bool = True) -> Any:
+    def _call(self, fn: Callable[[], T], *, idempotent: bool = True) -> T:
         """Run a Sheets request with bounded retries; failures become SinkError with a safe message.
 
         Reads and the header write are idempotent and retried on any transient error. An append is
@@ -136,7 +153,7 @@ class GoogleSheetSink:
             raise SinkError("The sheet's first row has different headers. Use an empty sheet (or tab) for this tool.")
 
     def existing_leads(self) -> list[Lead]:
-        values: Sequence[Sequence[str]] = self._call(lambda: self._ws.get_all_values())
+        values: Sequence[Sequence[str]] = self._call(self._ws.get_all_values)
         if len(values) <= 1:
             return []
         header = [h.strip() for h in values[0]]

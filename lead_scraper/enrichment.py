@@ -121,10 +121,6 @@ def template_for(category: str) -> tuple[str, str]:
     return next(((topic, idea) for pattern, topic, idea in _TEMPLATES if pattern.search(category)), _DEFAULT_TEMPLATE)
 
 
-def _review_fields(flags: Sequence[str]) -> dict[str, str]:
-    return {"review_flags": "; ".join(flags)}
-
-
 class TemplateEnricher:
     """No AI: fills a fixed template from the lead's category, name and city."""
 
@@ -144,7 +140,7 @@ class TemplateEnricher:
             ai_use_case=idea,
             status=STATUS_ENRICHED,
             enrichment_note="template (no AI); edit before sending",
-            **_review_fields(flags),
+            review_flags="; ".join(flags),
         )
 
 
@@ -301,5 +297,5 @@ class GroqEnricher:
             ai_use_case=use_case,
             status=STATUS_ENRICHED,
             enrichment_note=note,
-            **_review_fields(sorted(flags)),
+            review_flags="; ".join(sorted(flags)),
         )

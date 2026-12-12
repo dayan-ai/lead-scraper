@@ -27,6 +27,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
+      - run: mypy
       - run: pytest --cov --cov-report=term-missing
       # Offline smoke run on the synthetic sample (no keys, no network).
       - run: python -m lead_scraper run --out "$RUNNER_TEMP/leads.csv" --report "$RUNNER_TEMP/report.json"
