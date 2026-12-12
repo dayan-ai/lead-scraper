@@ -1,0 +1,51 @@
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+credentials/*
+!credentials/.gitkeep
+service_account*.json
+service-account*.json
+credentials*.json
+client_secret*.json
+token.json
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# Run output can contain collected business data: keep it out of the repository.
+# Only the synthetic sample and the example run are published (allow-list at the bottom).
+*.csv
+*.xlsx
+report*.json
+
+# Python / tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Editors, OS, assistants
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/
+.cursor/
+
+# Never publish local staging copies of earlier versions
+_original/
+_private-staging/
+
+# ---- Allow-list (keep at the bottom) ----
+!lead_scraper/data/sample_businesses.csv
+!examples/*.csv
+!examples/*.json

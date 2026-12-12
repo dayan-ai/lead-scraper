@@ -1,0 +1,8 @@
+# Local-only by default: the dashboard is not reachable from other machines,
+# and Streamlit's anonymous usage statistics are off.
+[server]
+address = "localhost"
+headless = true
+
+[browser]
+gatherUsageStats = false

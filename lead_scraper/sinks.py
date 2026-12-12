@@ -1,0 +1,150 @@
+"""Where leads go: CSV / JSON files, or a Google Sheet.
+
+All values pass through ``spreadsheet_safe`` (no formula injection) and the
+Sheets sink writes with value_input_option="RAW" so text is never evaluated.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import time
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+from .http_policy import with_retries
+from .models import FIELD_NAMES, Lead, LeadValidationError, lead_from_mapping
+from .sanitize import safe_row, spreadsheet_safe
+
+SHEET_HEADERS: tuple[str, ...] = (
+    "Business Name",
+    "Category",
+    "Website",
+    "Phone",
+    "Address",
+    "Rating",
+    "Reviews",
+    "Source",
+    "Source Ref",
+    "Collected At (UTC)",
+    "Opening Line (draft)",
+    "Automation Idea (draft)",
+    "Draft Note",
+    "Status",
+)
+if len(SHEET_HEADERS) != len(FIELD_NAMES):  # keep the sheet columns in step with the Lead fields
+    raise RuntimeError("SHEET_HEADERS must have one label per Lead field")
+_HEADER_TO_FIELD = dict(zip(SHEET_HEADERS, FIELD_NAMES, strict=True))
+# Least privilege: write to sheets, read Drive only to find the sheet by name.
+SHEETS_SCOPES = ("https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive.readonly")
+
+
+class SinkError(RuntimeError):
+    """A sink could not save (the message is safe to show to a user)."""
+
+
+def leads_to_csv(leads: Iterable[Lead]) -> str:
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=list(FIELD_NAMES), lineterminator="\n")
+    writer.writeheader()
+    for lead in leads:
+        writer.writerow(safe_row(lead.to_row()))
+    return buffer.getvalue()
+
+
+def write_csv(leads: Iterable[Lead], path: str | Path) -> int:
+    rows = list(leads)
+    Path(path).write_text(leads_to_csv(rows), encoding="utf-8", newline="")
+    return len(rows)
+
+
+def write_json(data: Any, path: str | Path) -> None:
+    Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False, default=str) + "\n", encoding="utf-8")
+
+
+def read_leads_csv(path: str | Path) -> list[Lead]:
+    """Leads previously written by ``write_csv`` (used for de-duplication against past runs)."""
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        leads = []
+        for row in csv.DictReader(handle):
+            try:
+                leads.append(
+                    lead_from_mapping({k: (v or "").lstrip("'") for k, v in row.items()}, source=row.get("source") or "")
+                )
+            except LeadValidationError:
+                continue
+        return leads
+
+
+def _cell(value: Any) -> str:
+    return "" if value is None else str(spreadsheet_safe(value if isinstance(value, str) else str(value)))
+
+
+class GoogleSheetSink:
+    """Appends leads to the first worksheet of a Google Sheet shared with a service account."""
+
+    name = "google_sheets"
+
+    def __init__(self, worksheet: Any, *, sleep: Callable[[float], None] = time.sleep) -> None:
+        self._ws = worksheet
+        self._sleep = sleep
+
+    @classmethod
+    def open(cls, credentials_path: str | Path, sheet_name: str) -> GoogleSheetSink:
+        if not Path(credentials_path).is_file():
+            raise SinkError(f"Google credentials file not found: {credentials_path}")
+        try:
+            import gspread  # optional dependency
+            from google.oauth2.service_account import Credentials
+
+            creds = Credentials.from_service_account_file(str(credentials_path), scopes=list(SHEETS_SCOPES))
+            return cls(gspread.authorize(creds).open(sheet_name).sheet1)
+        except Exception as exc:  # noqa: BLE001
+            raise SinkError(
+                f"Could not open Google Sheet '{sheet_name}' ({type(exc).__name__}). Share the sheet with the "
+                "service account's client_email and check the name."
+            ) from exc
+
+    def _call(self, fn: Callable[[], Any]) -> Any:
+        return with_retries(fn, sleep=self._sleep)
+
+    def ensure_header(self) -> None:
+        first = [c.strip() for c in self._call(lambda: self._ws.row_values(1))]
+        if not any(first):
+            self._call(lambda: self._ws.update(values=[list(SHEET_HEADERS)], range_name="A1", value_input_option="RAW"))
+        elif tuple(first[: len(SHEET_HEADERS)]) != SHEET_HEADERS:
+            raise SinkError("The sheet's first row has different headers. Use an empty sheet (or tab) for this tool.")
+
+    def existing_leads(self) -> list[Lead]:
+        values: Sequence[Sequence[str]] = self._call(lambda: self._ws.get_all_values())
+        if len(values) <= 1:
+            return []
+        header = [h.strip() for h in values[0]]
+        leads = []
+        for row in values[1:]:
+            record = {
+                _HEADER_TO_FIELD[h]: (row[i] if i < len(row) else "").lstrip("'")
+                for i, h in enumerate(header)
+                if h in _HEADER_TO_FIELD
+            }
+            try:
+                leads.append(lead_from_mapping(record, source=record.get("source", "")))
+            except LeadValidationError:
+                continue
+        return leads
+
+    def append(self, leads: Sequence[Lead]) -> int:
+        if not leads:
+            return 0
+        rows = [[_cell(lead.to_row()[name]) for name in FIELD_NAMES] for lead in leads]
+        self._call(lambda: self._ws.append_rows(rows, value_input_option="RAW"))
+        return len(rows)
+
+    def status_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for lead_row in self._call(lambda: self._ws.get_all_values())[1:]:
+            status = lead_row[len(SHEET_HEADERS) - 1] if len(lead_row) >= len(SHEET_HEADERS) else ""
+            counts[status or "(blank)"] = counts.get(status or "(blank)", 0) + 1
+        return counts

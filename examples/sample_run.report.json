@@ -1,0 +1,45 @@
+{
+  "source": "sample (synthetic)",
+  "query": {
+    "keyword": "",
+    "location": "",
+    "max_results": 100
+  },
+  "enricher": "template",
+  "sink": "none",
+  "started_at": "2026-12-11T02:18:20+00:00",
+  "finished_at": "2026-12-11T02:18:20+00:00",
+  "fetched": 22,
+  "rejected": [
+    {
+      "ref": "sample:row 15",
+      "reason": "missing business name"
+    }
+  ],
+  "duplicates": [
+    {
+      "business_name": "Bright Smile Dental Studio, LLC",
+      "matched_on": "domain:brightsmile-dental.example",
+      "against": "earlier in this batch"
+    },
+    {
+      "business_name": "Golden Crust Bakery & Cafe",
+      "matched_on": "phone:2065550105",
+      "against": "earlier in this batch"
+    },
+    {
+      "business_name": "Clearwater Plumbing Company",
+      "matched_on": "domain:clearwater-plumbing.example",
+      "against": "earlier in this batch"
+    }
+  ],
+  "enriched": 19,
+  "enrichment_failed": 0,
+  "saved": 0,
+  "notes": [
+    "ignored columns that may hold personal data: email, owner_name"
+  ],
+  "errors": [],
+  "new_leads": 19,
+  "ok": true
+}
