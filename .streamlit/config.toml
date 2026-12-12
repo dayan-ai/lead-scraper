@@ -13,3 +13,8 @@ showErrorDetails = "none"
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+# app.py paints dark backgrounds; pin the dark theme so text stays readable when the
+# browser or OS prefers a light colour scheme.
+base = "dark"
