@@ -141,3 +141,27 @@ class TruncatedSource(EmptySource):
 def test_truncated_input_is_flagged_in_the_report():
     report = run_pipeline(TruncatedSource(), SearchQuery())
     assert report.input_truncated and report.summary()["input_truncated"] is True and report.notes == ["cap reached"]
+
+
+class FlaggingEnricher:
+    name = "flagging"
+
+    def __init__(self):
+        self.calls = 0
+
+    def enrich(self, lead):
+        from dataclasses import replace
+
+        self.calls += 1
+        if self.calls == 1:
+            return replace(lead, status="Enriched", icebreaker="Cut costs by 40%.", review_flags="figure")
+        return replace(lead, enrichment_note="not drafted: AI budget of 1 leads per run reached")
+
+
+def test_review_flags_and_skipped_drafts_are_counted():
+    report = run_pipeline(CsvSource(text="business_name\nA\nB\n"), SearchQuery(), enricher=FlaggingEnricher())
+    assert report.review_flagged == 1 and report.not_drafted == 1 and report.enriched == 1
+    assert report.notes[-2:] == [
+        "1 lead(s) were not drafted; see enrichment_note",
+        "1 draft(s) are flagged for review; see review_flags",
+    ]

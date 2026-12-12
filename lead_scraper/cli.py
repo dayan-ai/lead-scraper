@@ -67,6 +67,8 @@ def build_enricher(args: argparse.Namespace, settings: Settings) -> Enricher | N
         model=settings.groq_model,
         sender_company=settings.sender_company,
         min_interval=settings.groq_min_interval,
+        timeout=settings.groq_timeout,
+        max_drafts=settings.groq_max_drafts,
     )
 
 

@@ -50,6 +50,7 @@ class Lead:
     icebreaker: str = ""
     ai_use_case: str = ""
     enrichment_note: str = ""
+    review_flags: str = ""  # grounding flags for the drafts, e.g. "figure; url" (see grounding.py)
     status: str = STATUS_NEW
 
     def to_row(self) -> dict[str, Any]:

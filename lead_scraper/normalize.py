@@ -215,3 +215,52 @@ def street_line(address: str) -> str:
             continue
         return " ".join(tokens)
     return ""
+
+
+_REGION_OR_POSTCODE = re.compile(r"^(?:[A-Z]{2}|[A-Z]{2}\s+\d{5}(?:-\d{4})?|\d{4,6}|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$")
+_COUNTRIES = frozenset(
+    {
+        "usa",
+        "us",
+        "united states",
+        "uk",
+        "united kingdom",
+        "canada",
+        "australia",
+        "new zealand",
+        "ireland",
+        "india",
+        "pakistan",
+        "france",
+        "germany",
+        "spain",
+        "italy",
+        "netherlands",
+        "mexico",
+        "brazil",
+    }
+)
+
+
+def city_of(address: str) -> str:
+    """The city from a comma-separated address, or '' ('Suite 4, 100 Main St, Austin, TX 78701' -> 'Austin').
+
+    Heuristic: trailing country names and state/postcode parts are dropped; the last remaining part
+    is the city when a street part comes before it (or, for a single part, when a state or postcode
+    was dropped and the part has no digits). Postcode tokens inside it ('London SW1A 2AA') are removed.
+    """
+    parts = [part.strip() for part in (address or "").split(",") if part.strip()]
+    while parts and parts[-1].casefold() in _COUNTRIES:
+        parts.pop()
+    dropped_region = False
+    while len(parts) > 1 and _REGION_OR_POSTCODE.match(parts[-1]):
+        parts.pop()
+        dropped_region = True
+    if not parts:
+        return ""
+    last = parts[-1]
+    if len(parts) == 1 and (not dropped_region or any(ch.isdigit() for ch in last)):
+        return ""
+    if address_tokens(last)[:1] and address_tokens(last)[0] in UNIT_WORDS:
+        return ""
+    return " ".join(word for word in last.split() if not any(ch.isdigit() for ch in word))

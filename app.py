@@ -96,6 +96,8 @@ def build_enricher():
             model=settings.groq_model,
             sender_company=settings.sender_company,
             min_interval=settings.groq_min_interval,
+            timeout=settings.groq_timeout,
+            max_drafts=settings.groq_max_drafts,
         )
     return None
 

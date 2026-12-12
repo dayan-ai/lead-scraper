@@ -22,7 +22,7 @@ from typing import Any, Protocol
 
 from .dedupe import KnownKeys, dedupe
 from .enrichment import Enricher
-from .models import STATUS_ENRICHED, STATUS_ENRICHMENT_FAILED, Lead, LeadValidationError, validate_lead
+from .models import STATUS_ENRICHED, STATUS_ENRICHMENT_FAILED, STATUS_NEW, Lead, LeadValidationError, validate_lead
 from .sinks import SinkError
 from .sources import LeadSource, SearchQuery, SourceError
 
@@ -52,6 +52,8 @@ class PipelineReport:
     over_limit: int = 0
     enriched: int = 0
     enrichment_failed: int = 0
+    not_drafted: int = 0  # skipped by the enricher (AI budget reached or drafting stopped after failures)
+    review_flagged: int = 0  # drafts with grounding flags (figures, links, contacts, claims, truncation)
     saved: int = 0
     notes: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -100,8 +102,14 @@ def _enrich(leads: list[Lead], enricher: Enricher, report: PipelineReport, say: 
         enriched.append(enricher.enrich(lead))
     report.enriched = sum(1 for lead in enriched if lead.status == STATUS_ENRICHED)
     report.enrichment_failed = sum(1 for lead in enriched if lead.status == STATUS_ENRICHMENT_FAILED)
+    report.not_drafted = sum(1 for lead in enriched if lead.status == STATUS_NEW)
+    report.review_flagged = sum(1 for lead in enriched if lead.review_flags)
     if report.enrichment_failed:
         report.notes.append(f"{report.enrichment_failed} lead(s) could not be enriched; see enrichment_note")
+    if report.not_drafted:
+        report.notes.append(f"{report.not_drafted} lead(s) were not drafted; see enrichment_note")
+    if report.review_flagged:
+        report.notes.append(f"{report.review_flagged} draft(s) are flagged for review; see review_flags")
     return enriched
 
 

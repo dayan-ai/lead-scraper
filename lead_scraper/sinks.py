@@ -35,6 +35,7 @@ SHEET_HEADERS: tuple[str, ...] = (
     "Opening Line (draft)",
     "Automation Idea (draft)",
     "Draft Note",
+    "Review Flags",
     "Status",
 )
 if len(SHEET_HEADERS) != len(FIELD_NAMES):  # keep the sheet columns in step with the Lead fields
