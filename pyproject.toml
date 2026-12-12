@@ -44,7 +44,7 @@ show_missing = true
 
 [tool.mypy]
 python_version = "3.10"
-files = ["lead_scraper", "evals", "app.py"]
+files = ["lead_scraper", "evals", "benchmarks", "app.py"]
 strict = true
 warn_unreachable = true
 
