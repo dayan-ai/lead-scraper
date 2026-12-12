@@ -60,3 +60,20 @@ def test_dedupe_does_not_mutate_inputs():
     before = tuple(leads)
     dedupe(leads)
     assert leads == before
+
+
+def test_dedupe_merges_formatting_variants_of_one_business():
+    a = L("Acme Hardware", "https://acme-hw.example", "(512) 555-0101", "1 Main St, Austin")
+    variants = [
+        L("Acme Hardware Shop", "https://shop.acme-hw.example."),  # subdomain + trailing dot
+        L("Acme Tools", phone="512-555-0101 ext. 7"),  # phone with extension
+        L("ACME HARDWARE, INC.", address="1 Main Street, Austin, TX"),  # name + street spelling
+    ]
+    result = dedupe([a, *variants])
+    assert [x.business_name for x in result.unique] == ["Acme Hardware"]
+    assert [d.matched_on.split(":")[0] for d in result.duplicates] == ["domain", "phone", "name"]
+
+
+def test_dedupe_merges_non_latin_names_at_the_same_address():
+    result = dedupe([L("東京歯科", address="渋谷区1-2-3"), L("東京歯科", address="渋谷区1-2-3")])
+    assert len(result.unique) == 1 and result.duplicates[0].matched_on.startswith("name:")

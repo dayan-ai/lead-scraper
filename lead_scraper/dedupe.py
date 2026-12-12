@@ -4,36 +4,30 @@ The original tool compared exact company names only, so "Bright Smile Dental"
 and "Bright Smile Dental, LLC" -- or the same business listed twice under two
 names -- slipped through. Here a lead is a duplicate when it shares ANY of:
 
-  domain   website host without "www." (social/marketplace hosts are ignored:
-           many businesses list a Facebook page as their website)
-  phone    the last 10 digits of the listed phone
-  name     the business name without legal suffixes or punctuation, plus the
-           first part of the address (so two branches of a chain in different
-           places are NOT merged)
+  domain   the registrable domain of the website (see ``normalize.py``: lowercase,
+           IDNA, no trailing dot, ``www.``/``m.`` and other subdomains removed);
+           social/marketplace hosts are ignored
+  phone    the phone key (extension removed, last 10 digits)
+  name     the business name (Unicode-aware, legal suffixes removed from the end)
+           plus the street line of the address
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
 from .models import Lead
-
-PHONE_KEY_DIGITS = 10
-MIN_PHONE_DIGITS = 7
+from .normalize import name_tokens, normalize_host, phone_key, registrable_domain, street_line
 
 # Hosts shared by many unrelated businesses: never an identity on their own.
 SHARED_HOSTS = frozenset(
     {
         "facebook.com",
-        "m.facebook.com",
         "instagram.com",
         "linktr.ee",
         "yelp.com",
         "google.com",
-        "sites.google.com",
         "business.site",
         "wixsite.com",
         "squarespace.com",
@@ -45,36 +39,20 @@ SHARED_HOSTS = frozenset(
         "youtube.com",
     }
 )
-_LEGAL_SUFFIXES = re.compile(
-    r"\b(the|llc|l\.l\.c|inc|incorporated|ltd|limited|co|corp|corporation|pllc|pc|plc|lp|llp)\b\.?", re.I
-)
-_NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
 
 def domain_key(website: str) -> str:
-    if not website:
+    host = normalize_host(website)
+    if not host or host in SHARED_HOSTS or any(host.endswith("." + s) for s in SHARED_HOSTS):
         return ""
-    try:
-        host = (urlsplit(website if "://" in website else "https://" + website).hostname or "").lower()
-    except ValueError:
-        return ""
-    host = host[4:] if host.startswith("www.") else host
-    if not host or "." not in host or host in SHARED_HOSTS or any(host.endswith("." + s) for s in SHARED_HOSTS):
-        return ""
-    return host
-
-
-def phone_key(phone: str) -> str:
-    digits = re.sub(r"\D", "", phone or "")
-    return digits[-PHONE_KEY_DIGITS:] if len(digits) >= MIN_PHONE_DIGITS else ""
+    return registrable_domain(host)
 
 
 def name_key(name: str, address: str = "") -> str:
-    base = _NON_ALNUM.sub(" ", _LEGAL_SUFFIXES.sub(" ", (name or "").casefold())).strip()
+    base = " ".join(name_tokens(name))
     if not base:
         return ""
-    first_line = (address or "").split(",")[0].casefold()
-    return base + "|" + _NON_ALNUM.sub(" ", first_line).strip()
+    return base + "|" + street_line(address)
 
 
 def lead_keys(lead: Lead) -> frozenset[str]:
