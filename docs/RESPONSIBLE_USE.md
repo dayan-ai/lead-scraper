@@ -21,9 +21,13 @@ provider's terms and the privacy and marketing law where you and the businesses 
 
 ## What is never collected
 
-Personal names, personal e-mail addresses, social-media profiles, reviewer identities. CSV columns that
-usually hold such data (`email`, `first_name`, `owner_name`, `linkedin`, …) are ignored and reported as
-ignored. The output schema has no field for them (`tests/test_models.py`).
+Personal names, job titles, personal e-mail addresses and phone numbers, social-media profiles,
+reviewer identities. The business name is read only from an explicit business-name header
+(`business_name`, `company`, `organization`, …); an unqualified `name` or `title` column is treated as
+personal data, because in contact exports it usually holds a person's name or job title. CSV columns
+that usually hold personal data (`name`, `first_name`, `contact`, `job_title`, `email`/`E-mail`,
+`mobile`, `owner_name`, `linkedin`, …) are ignored and reported as ignored. The output schema has no
+field for them (`tests/test_models.py`), and leads from any source are re-validated before output.
 
 ## No CAPTCHA bypass, no authentication bypass
 
@@ -32,9 +36,13 @@ It talks only to documented APIs (Groq, Google Sheets) with your own credentials
 
 ## AI drafts
 
-Opening lines and automation ideas are **drafts**: every row says so in `enrichment_note`, drafts that
-contain figures are flagged, and the prompts forbid inventing numbers, results or claims. Nothing in this
-project sends messages; a person reviews and sends. Respect opt-outs and applicable marketing law.
+Opening lines and automation ideas are **drafts**: every row says so in `enrichment_note`. The prompts
+forbid inventing numbers, results, claims, links or contact details, and every draft is checked anyway:
+figures, links, e-mail addresses and phone numbers that are not in the lead's record, promotional
+claims, and truncated replies are listed in `review_flags`. The checker is a heuristic (see `evals/`
+for its measured precision and recall) and cannot catch every invented statement, so read each draft.
+AI runs have a per-run budget (`GROQ_MAX_DRAFTS_PER_RUN`). Nothing in this project sends messages; a
+person reviews and sends. Respect opt-outs and applicable marketing law.
 
 ## Retention
 
