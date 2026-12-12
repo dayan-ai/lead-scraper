@@ -2,6 +2,7 @@ import pytest
 
 from lead_scraper.sources import (
     MAX_CSV_BYTES,
+    MAX_CSV_ROWS,
     CsvSource,
     SampleSource,
     SearchQuery,
@@ -32,10 +33,9 @@ def test_csv_source_maps_aliases_rejects_bad_rows_and_ignores_personal_columns()
     assert all("owner@" not in str(lead.to_row()) and "Pat" not in str(lead.to_row()) for lead in result.leads)
 
 
-def test_csv_source_filters_by_keyword_and_location_and_caps_results():
+def test_csv_source_filters_by_keyword_and_location():
     assert [x.business_name for x in CsvSource(text=CSV).fetch(SearchQuery(keyword="dent")).leads] == ["Acme Dental"]
     assert [x.business_name for x in CsvSource(text=CSV).fetch(SearchQuery(location="seattle")).leads] == ["Beta Bistro"]
-    assert len(CsvSource(text=CSV).fetch(SearchQuery(max_results=1)).leads) == 1
 
 
 def test_csv_source_errors_are_readable(tmp_path):
@@ -86,3 +86,20 @@ def test_personal_headers_are_reported_in_any_spelling(header):
     result = CsvSource(text=f"Business Name,{header}\nAcme,secret value\n").fetch(SearchQuery())
     assert result.notes == (f"ignored columns that may hold personal data: {header}",)
     assert "secret value" not in str(result.leads[0].to_row())
+
+
+def test_unparseable_csv_is_a_source_error_naming_the_row():
+    # Audit probe C3: a field over the csv module's limit raised an uncaught _csv.Error.
+    text = "business_name,category\nAcme,Dentist\nBeta," + "x" * 200_000 + "\n"
+    with pytest.raises(SourceError, match=r"row 3 could not be parsed \(field larger than field limit"):
+        CsvSource(text=text, label="big.csv").fetch(SearchQuery())
+
+
+def test_row_cap_is_reported_not_silent():
+    # Audit probe C4: matches after row 10,000 were dropped with no note.
+    rows = [f"Filler {i},Bakery" for i in range(MAX_CSV_ROWS)] + ["Late Dental,Dentist"] * 5
+    result = CsvSource(text="business_name,category\n" + "\n".join(rows)).fetch(SearchQuery(keyword="dent"))
+    assert result.leads == () and result.input_truncated
+    assert "only the first 10,000 data rows were read" in result.notes[-1]
+    exact = CsvSource(text="business_name\n" + "\n".join(f"B{i}" for i in range(MAX_CSV_ROWS))).fetch(SearchQuery())
+    assert not exact.input_truncated and len(exact.leads) == MAX_CSV_ROWS

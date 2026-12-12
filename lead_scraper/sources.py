@@ -163,6 +163,7 @@ class SourceResult:
     leads: tuple[Lead, ...]
     rejected: tuple[Rejected, ...] = ()
     notes: tuple[str, ...] = field(default_factory=tuple)
+    input_truncated: bool = False  # the source stopped early (e.g. the CSV row cap) and data was left unread
 
 
 class LeadSource(Protocol):
@@ -179,7 +180,11 @@ def _matches(lead: Lead, query: SearchQuery) -> bool:
 
 
 class CsvSource:
-    """Leads from a CSV file or text. Unknown columns are ignored; personal-data columns are never read."""
+    """Leads from a CSV file or text. Unknown columns are ignored; personal-data columns are never read.
+
+    Every matching row (up to ``MAX_CSV_ROWS`` data rows) is returned; the pipeline applies
+    ``max_results`` after de-duplication. Rows beyond the cap are not read, and the result says so.
+    """
 
     name = "csv"
 
@@ -219,25 +224,41 @@ class CsvSource:
 
     def fetch(self, query: SearchQuery) -> SourceResult:
         reader = csv.DictReader(io.StringIO(self._read_text()))
-        mapping, ignored = self._column_map(reader.fieldnames or [])
+        try:
+            headers = reader.fieldnames or []
+        except csv.Error as exc:
+            raise SourceError(f"{self._label}: the header row could not be parsed ({exc})") from exc
+        mapping, ignored = self._column_map(headers)
         if "business_name" not in mapping:
             raise SourceError(_missing_business_name_message(ignored))
+        leads, rejected, truncated = self._read_rows(reader, mapping, query)
+        notes = [f"ignored columns that may hold personal data: {', '.join(ignored)}"] if ignored else []
+        if truncated:
+            notes.append(f"only the first {MAX_CSV_ROWS:,} data rows were read; the rest of the file was ignored")
+        return SourceResult(tuple(leads), tuple(rejected), tuple(notes), input_truncated=truncated)
+
+    def _read_rows(
+        self, reader: csv.DictReader[str], mapping: dict[str, str], query: SearchQuery
+    ) -> tuple[list[Lead], list[Rejected], bool]:
         leads: list[Lead] = []
         rejected: list[Rejected] = []
-        for row_number, row in enumerate(islice(reader, MAX_CSV_ROWS), start=2):
-            record = {target: row.get(column) for target, column in mapping.items()}
-            ref = f"{self._label}:row {row_number}"
-            try:
-                lead = lead_from_mapping(record, source=self.name, source_ref=ref)
-            except LeadValidationError as exc:
-                rejected.append(Rejected(ref, str(exc)))
-                continue
-            if _matches(lead, query):
-                leads.append(lead)
-            if len(leads) >= query.max_results:
-                break
-        notes = (f"ignored columns that may hold personal data: {', '.join(ignored)}",) if ignored else ()
-        return SourceResult(tuple(leads), tuple(rejected), notes)
+        rows = iter(reader)
+        row_number = 1  # the header is row 1
+        try:
+            for row_number, row in enumerate(islice(rows, MAX_CSV_ROWS), start=2):
+                record = {target: row.get(column) for target, column in mapping.items()}
+                ref = f"{self._label}:row {row_number}"
+                try:
+                    lead = lead_from_mapping(record, source=self.name, source_ref=ref)
+                except LeadValidationError as exc:
+                    rejected.append(Rejected(ref, str(exc)))
+                    continue
+                if _matches(lead, query):
+                    leads.append(lead)
+            truncated = next(rows, None) is not None
+        except csv.Error as exc:  # e.g. a field over the csv module's size limit
+            raise SourceError(f"{self._label}: CSV row {row_number + 1} could not be parsed ({exc})") from exc
+        return leads, rejected, truncated
 
 
 class SampleSource(CsvSource):
