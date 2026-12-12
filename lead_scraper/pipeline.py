@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
-from .dedupe import dedupe
+from .dedupe import KnownKeys, dedupe
 from .enrichment import Enricher
 from .models import STATUS_ENRICHED, STATUS_ENRICHMENT_FAILED, Lead
 from .sources import LeadSource, SearchQuery, SourceError
@@ -67,7 +67,7 @@ def run_pipeline(
     query: SearchQuery,
     *,
     enricher: Enricher | None = None,
-    existing_keys: frozenset[str] = frozenset(),
+    existing_keys: KnownKeys | None = None,
     sink: Sink | None = None,
     on_progress: Progress | None = None,
     clock: Callable[[], str] = _now,
