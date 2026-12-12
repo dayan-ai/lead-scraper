@@ -69,7 +69,7 @@ def test_source_failure_is_reported_not_raised():
 
 def test_save_failure_keeps_the_collected_leads():
     report = run_pipeline(CsvSource(text="business_name\nA\nB\n"), SearchQuery(), sink=ListSink(fail=True))
-    assert report.errors == ["save: RuntimeError: quota exceeded"]
+    assert report.errors == ["save: RuntimeError (details in the log)"]  # raw exception text stays in the log
     assert [lead.business_name for lead in report.leads] == ["A", "B"]
 
 
@@ -99,3 +99,45 @@ def test_empty_result_skips_enrichment_and_saving():
     sink = ListSink()
     report = run_pipeline(EmptySource(), SearchQuery(), enricher=TemplateEnricher(), sink=sink)
     assert report.ok and report.leads == [] and sink.rows == [] and report.saved == 0
+
+
+class CarelessSource:
+    """A custom LeadSource that skips validation (audit probe S1)."""
+
+    name = "careless"
+
+    def fetch(self, query):
+        return SourceResult(
+            leads=(
+                Lead(business_name="", website="https://ok.example"),
+                Lead(business_name="Evil\u202e Co\x1b", website="javascript:alert(1)", rating=99.0, reviews_count=-5),
+                Lead(business_name="Fine Co", website="fine.example", icebreaker="pre-filled", status="Enriched"),
+            )
+        )
+
+
+def test_leads_from_any_source_are_validated_like_csv_rows():
+    report = run_pipeline(CarelessSource(), SearchQuery())
+    assert report.rejected == [{"ref": "careless:item 1", "reason": "missing business name"}]
+    evil, fine = report.leads
+    assert evil.business_name == "Evil Co" and evil.website == ""
+    assert evil.rating is None and evil.reviews_count is None and evil.source == "careless"
+    assert fine.website == "https://fine.example" and fine.icebreaker == "" and fine.status == "New"
+
+
+def test_max_results_counts_new_leads_after_de_duplication():
+    # Audit probe P6: asking for 20 gave 17 because duplicates used up the limit.
+    report = run_pipeline(SampleSource(), SearchQuery(max_results=18))
+    assert len(report.duplicates) == 3 and len(report.leads) == 18 and report.over_limit == 1
+    assert "1 more new lead(s) matched" in report.notes[-1]
+    assert run_pipeline(SampleSource(), SearchQuery(max_results=20)).over_limit == 0
+
+
+class TruncatedSource(EmptySource):
+    def fetch(self, query):
+        return SourceResult(leads=(Lead(business_name="A"),), notes=("cap reached",), input_truncated=True)
+
+
+def test_truncated_input_is_flagged_in_the_report():
+    report = run_pipeline(TruncatedSource(), SearchQuery())
+    assert report.input_truncated and report.summary()["input_truncated"] is True and report.notes == ["cap reached"]

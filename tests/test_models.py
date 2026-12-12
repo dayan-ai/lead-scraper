@@ -74,3 +74,8 @@ def test_out_of_range_numbers_become_none(rating, count):
 def test_missing_name_is_rejected():
     with pytest.raises(LeadValidationError, match="missing business name"):
         lead_from_mapping({"business_name": "   "}, source="t")
+
+
+def test_clean_text_strips_bidi_and_c1_controls():
+    # Audit probe L12: U+202E (right-to-left override) survived and could spoof how a name displays.
+    assert clean_text("Acme\u202egnp.exe\u2066x\u2069 \x85Co\x9b") == "Acmegnp.exex Co"

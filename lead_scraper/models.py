@@ -25,7 +25,9 @@ STATUS_NEW = "New"
 STATUS_ENRICHED = "Enriched"
 STATUS_ENRICHMENT_FAILED = "Enrichment Failed"
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# C0 and C1 control characters (except tab/newline/CR, which become spaces) and the Unicode
+# bidirectional embedding/override/isolate controls, which can make text display misleadingly.
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _WHITESPACE = re.compile(r"\s+")
 
 
@@ -105,6 +107,15 @@ def _to_count(value: Any) -> int | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return count if count >= 0 else None
+
+
+def validate_lead(lead: Lead, *, source: str) -> Lead:
+    """Re-apply the ingestion rules to a Lead built elsewhere (e.g. by a custom LeadSource).
+
+    Only the business fields are kept; drafts and status are reset, as for any newly fetched lead.
+    Raises LeadValidationError when the lead has no usable business name.
+    """
+    return lead_from_mapping(lead.to_row(), source=lead.source or source, source_ref=lead.source_ref)
 
 
 def lead_from_mapping(record: Mapping[str, Any], *, source: str, source_ref: str = "") -> Lead:
