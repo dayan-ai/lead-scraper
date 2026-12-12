@@ -6,8 +6,12 @@
 
 Every source returns validated, business-level Leads plus a list of rejected
 records with the reason, so bad input is reported instead of silently dropped.
-Columns that typically hold personal data (personal names, e-mail addresses,
-social profiles) are never read.
+Columns that typically hold personal data (personal names, job titles, e-mail
+addresses, personal phones, social profiles) are never read; they are listed in
+the run notes as ignored. The business name is read ONLY from an explicit
+business-name header (``BUSINESS_NAME_HEADERS``): an ambiguous ``name`` or
+``title`` column is treated as personal data, because in contact exports it
+usually holds a person's name or job title.
 
 Adding a source: implement ``LeadSource`` (a ``name`` and ``fetch(query) -> SourceResult``)
 over data you are entitled to use for this purpose -- for example an official API whose
@@ -32,37 +36,105 @@ MAX_CSV_ROWS = 10_000
 MAX_QUERY_RESULTS = 1_000
 SAMPLE_PATH = Path(__file__).parent / "data" / "sample_businesses.csv"
 
-# Accepted CSV headers (case-insensitive) for each Lead field.
+# Accepted CSV headers for each Lead field. Headers are matched case-insensitively after
+# turning spaces, hyphens and other punctuation into "_" ("Company Name" -> "company_name").
+BUSINESS_NAME_HEADERS: tuple[str, ...] = (
+    "business_name",
+    "business",
+    "company",
+    "company_name",
+    "organization",
+    "organisation",
+    "organization_name",
+    "organisation_name",
+    "firm_name",
+    "practice_name",
+    "store_name",
+    "shop_name",
+    "trading_name",
+)
 COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
-    "business_name": ("business_name", "business", "name", "company", "company_name", "title"),
+    "business_name": BUSINESS_NAME_HEADERS,
     "category": ("category", "categoryname", "industry", "type"),
     "website": ("website", "url", "site", "web"),
-    "phone": ("phone", "business_phone", "telephone"),
-    "address": ("address", "full_address", "location"),
+    "phone": ("phone", "business_phone", "telephone", "main_phone", "office_phone"),
+    "address": ("address", "full_address", "location", "business_address"),
     "rating": ("rating", "totalscore"),
     "reviews_count": ("reviews_count", "reviewscount", "reviews"),
 }
-# Recognised but deliberately not read: they usually hold personal data.
+# Recognised but deliberately not read: they usually hold data about a person.
 PERSONAL_DATA_COLUMNS = frozenset(
     {
-        "first_name",
-        "last_name",
+        # people's names (an unqualified "name" is ambiguous, so it is treated as personal)
+        "name",
         "full_name",
+        "fullname",
+        "first_name",
+        "firstname",
+        "last_name",
+        "lastname",
+        "middle_name",
+        "given_name",
+        "surname",
+        "family_name",
         "owner",
         "owner_name",
         "ownername",
         "contact",
         "contact_name",
+        "contact_person",
+        # roles
+        "title",
+        "job_title",
+        "jobtitle",
+        "position",
+        "role",
+        # e-mail and personal phones
         "email",
-        "e-mail",
+        "e_mail",
         "email_address",
+        "e_mail_address",
         "personal_email",
+        "work_email",
+        "mobile",
+        "mobile_phone",
+        "mobile_number",
+        "cell",
+        "cell_phone",
+        "cellphone",
+        "personal_phone",
+        "phone_personal",
+        "home_phone",
+        "direct_phone",
+        "direct_dial",
+        # profiles and identity
         "linkedin",
         "linkedin_url",
-        "mobile",
+        "twitter",
+        "instagram",
+        "facebook",
         "date_of_birth",
+        "dob",
+        "birthday",
+        "home_address",
     }
 )
+_HEADER_PUNCTUATION = re.compile(r"[^\w]+")
+
+
+def normalize_header(header: str) -> str:
+    """'Company Name', 'company-name' and 'COMPANY_NAME' all become 'company_name'."""
+    return _HEADER_PUNCTUATION.sub("_", header.strip().casefold()).strip("_")
+
+
+def _missing_business_name_message(ignored_personal: list[str]) -> str:
+    message = "CSV needs a business-name column. Accepted headers: " + ", ".join(BUSINESS_NAME_HEADERS) + "."
+    if ignored_personal:
+        message += (
+            " Columns that may hold personal data are never read (" + ", ".join(ignored_personal) + "); "
+            "if one of them really holds the business name, rename it to business_name."
+        )
+    return message
 
 
 class SourceError(RuntimeError):
@@ -136,8 +208,7 @@ class CsvSource:
 
     @staticmethod
     def _column_map(headers: Iterable[str]) -> tuple[dict[str, str], list[str]]:
-        # "Company Name", "company-name" and "COMPANY_NAME" all match the alias "company_name".
-        lowered = {re.sub(r"[\s\-]+", "_", h.strip().casefold()): h for h in headers if h}
+        lowered = {normalize_header(h): h for h in headers if h and normalize_header(h)}
         mapping = {}
         for target, aliases in COLUMN_ALIASES.items():
             found = next((lowered[a] for a in aliases if a in lowered), None)
@@ -150,7 +221,7 @@ class CsvSource:
         reader = csv.DictReader(io.StringIO(self._read_text()))
         mapping, ignored = self._column_map(reader.fieldnames or [])
         if "business_name" not in mapping:
-            raise SourceError("CSV needs a business name column (one of: " + ", ".join(COLUMN_ALIASES["business_name"]) + ")")
+            raise SourceError(_missing_business_name_message(ignored))
         leads: list[Lead] = []
         rejected: list[Rejected] = []
         for row_number, row in enumerate(islice(reader, MAX_CSV_ROWS), start=2):

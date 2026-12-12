@@ -68,7 +68,7 @@ def test_source_failure_is_reported_not_raised():
 
 
 def test_save_failure_keeps_the_collected_leads():
-    report = run_pipeline(CsvSource(text="name\nA\nB\n"), SearchQuery(), sink=ListSink(fail=True))
+    report = run_pipeline(CsvSource(text="business_name\nA\nB\n"), SearchQuery(), sink=ListSink(fail=True))
     assert report.errors == ["save: RuntimeError: quota exceeded"]
     assert [lead.business_name for lead in report.leads] == ["A", "B"]
 
@@ -83,7 +83,7 @@ class FailingEnricher:
 
 
 def test_enrichment_failures_are_counted_and_noted():
-    report = run_pipeline(CsvSource(text="name\nA\n"), SearchQuery(), enricher=FailingEnricher())
+    report = run_pipeline(CsvSource(text="business_name\nA\n"), SearchQuery(), enricher=FailingEnricher())
     assert report.ok and report.enrichment_failed == 1
     assert "could not be enriched" in report.notes[-1]
 
