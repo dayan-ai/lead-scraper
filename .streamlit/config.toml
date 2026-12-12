@@ -3,6 +3,13 @@
 [server]
 address = "localhost"
 headless = true
+# Megabytes. Matches the app's own 5 MB CSV limit, so larger uploads are refused before
+# they are buffered in memory.
+maxUploadSize = 5
+
+[client]
+# Uncaught exceptions show a generic message, not a traceback, in the browser (details stay in the terminal).
+showErrorDetails = "none"
 
 [browser]
 gatherUsageStats = false

@@ -1,10 +1,14 @@
-"""Streamlit dashboard for the lead scraper.
+"""Streamlit dashboard for Lead Scraper -- an authorized-source lead pipeline (no web scraper included).
 
     streamlit run app.py
 
 Defaults to the bundled SYNTHETIC sample and offline template drafts, so it
-runs with no accounts and no API keys. Live sources and AI drafts appear only
+runs with no accounts and no API keys. AI drafts and Google Sheets appear only
 when configured in .env (see .env.example and docs/RESPONSIBLE_USE.md).
+
+Runs are synchronous: the page waits while a run is in progress (with AI drafts,
+about two paced requests per lead). Progress is shown in a collapsible status
+box. The Google Sheet is read only when you press "Load sheet summary".
 
 Only static markup is rendered as HTML; every value that comes from a data
 source or the user is shown through Streamlit's text widgets (escaped).
@@ -13,22 +17,40 @@ source or the user is shown through Streamlit's text widgets (escaped).
 from __future__ import annotations
 
 import json
+import logging
 
 import pandas as pd
-import plotly.express as px
 import streamlit as st
 
 from lead_scraper import __version__
-from lead_scraper.config import MAX_RESULTS_CAP, load_settings
+from lead_scraper.config import MAX_RESULTS_CAP, Settings, SettingsError, load_settings
 from lead_scraper.dedupe import keys_for_existing
-from lead_scraper.enrichment import GroqEnricher, TemplateEnricher
+from lead_scraper.enrichment import Enricher, GroqEnricher, TemplateEnricher
+from lead_scraper.models import Lead
 from lead_scraper.pipeline import PipelineReport, run_pipeline
 from lead_scraper.sinks import GoogleSheetSink, SinkError, leads_to_csv
-from lead_scraper.sources import CsvSource, SampleSource, SearchQuery
+from lead_scraper.sources import MAX_CSV_ROWS, CsvSource, LeadSource, SampleSource, SearchQuery
 
-st.set_page_config(page_title="Lead Scraper", page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
+logger = logging.getLogger("lead_scraper.app")
+TITLE = "Lead Scraper — authorized-source lead pipeline"
+RESULT_COLUMNS = {
+    "business_name": "Business",
+    "review_flags": "Review flags",
+    "category": "Category",
+    "website": "Website",
+    "phone": "Phone",
+    "address": "Address",
+    "rating": "Rating",
+    "icebreaker": "Opening line (draft)",
+    "ai_use_case": "Automation idea (draft)",
+    "status": "Status",
+}
+SOURCE_LABELS = {"sample": "Synthetic sample (offline)", "csv": "Upload a CSV you are allowed to use"}
+ENRICHER_LABELS = {"template": "Template drafts (no AI)", "groq": "AI drafts via Groq", "none": "No drafts"}
 
-# Static styling only (the original dashboard's dark theme, trimmed).
+st.set_page_config(page_title=TITLE, page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
+
+# Static styling only.
 st.markdown(
     """
 <style>
@@ -45,39 +67,39 @@ st.markdown(
   #MainMenu, footer { visibility: hidden; }
 </style>
 <div class="banner">
-  <h1>⚡ Lead Scraper</h1>
-  <p>Authorized sources → validate → de-duplicate → optional outreach drafts → CSV / Google Sheets.
-     Drafts are for a person to review; nothing here sends messages.</p>
+  <h1>⚡ Lead Scraper — authorized-source lead pipeline</h1>
+  <p>No web scraper included. Sources you may use → validate → de-duplicate → optional outreach drafts → CSV /
+     Google Sheets. Drafts are for a person to review; nothing here sends messages.</p>
 </div>
 """,
     unsafe_allow_html=True,
 )
 
-settings = load_settings()
-
-SOURCE_LABELS = {
-    "sample": "Synthetic sample (offline)",
-    "csv": "Upload a CSV you are allowed to use",
-}
-ENRICHER_LABELS = {"template": "Template drafts (no AI)", "groq": "AI drafts via Groq", "none": "No drafts"}
+try:
+    settings: Settings = load_settings()
+except SettingsError as exc:
+    st.error(f"Configuration error: {exc}")
+    st.stop()
 
 # ── Sidebar ─────────────────────────────────────────────────────────────
 with st.sidebar:
     st.header("Run")
-    source_key = st.radio("Source", list(SOURCE_LABELS), format_func=SOURCE_LABELS.get)
+    source_key = str(st.radio("Source", list(SOURCE_LABELS), format_func=lambda key: SOURCE_LABELS[key]))
     upload = st.file_uploader("CSV file", type=["csv"]) if source_key == "csv" else None
     keyword = st.text_input("Business type / keyword", placeholder="e.g. dentist, restaurant")
     location = st.text_input("Location contains", placeholder="e.g. Austin")
-    max_results = st.slider("Max results", 5, MAX_RESULTS_CAP, 25, 5)
-    enricher_key = st.selectbox("Outreach drafts", list(ENRICHER_LABELS), format_func=ENRICHER_LABELS.get)
+    max_results = st.slider("Max new leads", 5, MAX_RESULTS_CAP, 25, 5, help="Counted after duplicates are removed.")
+    enricher_key = str(st.selectbox("Outreach drafts", list(ENRICHER_LABELS), format_func=lambda key: ENRICHER_LABELS[key]))
     if enricher_key == "groq" and not settings.groq_ready:
         st.warning("Set GROQ_API_KEY to enable AI drafts.")
+    if enricher_key == "groq" and settings.groq_ready:
+        st.caption(f"AI budget: up to {settings.groq_max_drafts} leads per run, two requests each.")
     use_sheet = st.checkbox("Skip leads already in my Google Sheet and append new ones", disabled=not settings.sheets_ready)
     run_clicked = st.button("Run pipeline", type="primary", width="stretch")
-    st.caption(f"v{__version__} · synthetic demo data · see docs/RESPONSIBLE_USE.md")
+    st.caption(f"v{__version__} · synthetic demo data · runs are synchronous · see docs/RESPONSIBLE_USE.md")
 
 
-def build_source():
+def build_source() -> LeadSource:
     if source_key == "sample":
         return SampleSource()
     if upload is None:
@@ -85,45 +107,95 @@ def build_source():
     return CsvSource(text=upload.getvalue(), label=upload.name)
 
 
-def build_enricher():
+def build_enricher() -> Enricher | None:
     if enricher_key == "template":
         return TemplateEnricher()
-    if enricher_key == "groq":
-        if not settings.groq_ready:
-            raise ValueError("GROQ_API_KEY is not set.")
-        return GroqEnricher(
-            settings.groq_api_key,
-            model=settings.groq_model,
-            sender_company=settings.sender_company,
-            min_interval=settings.groq_min_interval,
-            timeout=settings.groq_timeout,
-            max_drafts=settings.groq_max_drafts,
-        )
-    return None
+    if enricher_key != "groq":
+        return None
+    if not settings.groq_ready:
+        raise ValueError("GROQ_API_KEY is not set.")
+    return GroqEnricher(
+        settings.groq_api_key,
+        model=settings.groq_model,
+        sender_company=settings.sender_company,
+        min_interval=settings.groq_min_interval,
+        timeout=settings.groq_timeout,
+        max_drafts=settings.groq_max_drafts,
+    )
 
 
 def run() -> PipelineReport | None:
-    log = st.empty()
-    lines: list[str] = []
+    with st.status("Running the pipeline…", expanded=True) as status:
+        log = st.empty()
+        lines: list[str] = []
 
-    def progress(message: str) -> None:
-        lines.append(message)
-        log.code("\n".join(lines[-12:]), language=None)  # plain text, never HTML
+        def progress(message: str) -> None:
+            lines.append(message)
+            log.code("\n".join(lines[-12:]), language=None)  # plain text, never HTML
 
+        try:
+            query = SearchQuery(keyword=keyword, location=location, max_results=max_results)
+            source, enricher = build_source(), build_enricher()
+            sink: GoogleSheetSink | None = None
+            existing: list[Lead] = []
+            if use_sheet:
+                sink = GoogleSheetSink.open(settings.google_credentials_path, settings.google_sheet_name)
+                sink.ensure_header()
+                existing = sink.existing_leads()
+        except (ValueError, SinkError) as exc:
+            status.update(label="Run not started", state="error", expanded=False)
+            st.error(str(exc))
+            return None
+        report = run_pipeline(
+            source, query, enricher=enricher, existing_keys=keys_for_existing(existing), sink=sink, on_progress=progress
+        )
+        label = f"Run finished: {len(report.leads)} new lead(s)" + ("" if report.ok else " with errors")
+        status.update(label=label, state="complete" if report.ok else "error", expanded=False)
+    return report
+
+
+def show_report(report: PipelineReport) -> None:
+    figures = [
+        ("Fetched", report.fetched),
+        ("Rejected", len(report.rejected)),
+        ("Duplicates", len(report.duplicates)),
+        ("New leads", len(report.leads)),
+        ("Drafted", report.enriched),
+        ("Flagged for review", report.review_flagged),
+    ]
+    for col, (label, value) in zip(st.columns(len(figures)), figures, strict=True):
+        col.metric(label, value)
+    if report.input_truncated:
+        st.warning(f"The input has more than {MAX_CSV_ROWS:,} data rows; only the first {MAX_CSV_ROWS:,} were read.")
+    for error in report.errors:
+        st.error(error)
+    for note in report.notes:
+        st.caption(f"Note: {note}")
+    if report.leads:
+        if report.review_flagged:
+            st.warning("Some drafts contain content not found in the listing (see **Review flags**). Check them before use.")
+        frame = pd.DataFrame([lead.to_row() for lead in report.leads])[list(RESULT_COLUMNS)].rename(columns=RESULT_COLUMNS)
+        frame["Review flags"] = frame["Review flags"].map(lambda flags: f"⚠ {flags}" if flags else "")
+        st.dataframe(frame, width="stretch", hide_index=True, column_config={"Website": st.column_config.LinkColumn("Website")})
+        st.download_button("Download CSV", leads_to_csv(report.leads), "leads.csv", "text/csv")
+        st.download_button(
+            "Download run report (JSON)", json.dumps(report.summary(), indent=2, default=str), "report.json", "application/json"
+        )
+    with st.expander(f"Rejected records ({len(report.rejected)})"):
+        st.dataframe(pd.DataFrame(report.rejected), width="stretch", hide_index=True)
+    with st.expander(f"Duplicates skipped ({len(report.duplicates)})"):
+        st.dataframe(pd.DataFrame(report.duplicates), width="stretch", hide_index=True)
+
+
+def load_sheet_counts() -> dict[str, int] | None:
     try:
-        query = SearchQuery(keyword=keyword, location=location, max_results=max_results)
-        source, enricher = build_source(), build_enricher()
-        sink, existing = None, []
-        if use_sheet:
-            sink = GoogleSheetSink.open(settings.google_credentials_path, settings.google_sheet_name)
-            sink.ensure_header()
-            existing = sink.existing_leads()
-    except (ValueError, SinkError) as exc:
+        return GoogleSheetSink.open(settings.google_credentials_path, settings.google_sheet_name).status_counts()
+    except SinkError as exc:
         st.error(str(exc))
-        return None
-    return run_pipeline(
-        source, query, enricher=enricher, existing_keys=keys_for_existing(existing), sink=sink, on_progress=progress
-    )
+    except Exception:  # noqa: BLE001 -- show a short message; the details go to the log
+        logger.warning("loading the sheet summary failed", exc_info=True)
+        st.error("Could not read the Google Sheet; see the log for details.")
+    return None
 
 
 tab_run, tab_sheet, tab_settings = st.tabs(["Results", "Google Sheet", "Settings"])
@@ -131,68 +203,34 @@ tab_run, tab_sheet, tab_settings = st.tabs(["Results", "Google Sheet", "Settings
 with tab_run:
     if run_clicked:
         st.session_state["report"] = run()
-    report: PipelineReport | None = st.session_state.get("report")
-    if report is None:
+    current: PipelineReport | None = st.session_state.get("report")
+    if current is None:
         st.info("Choose a source in the sidebar and click **Run pipeline**. The synthetic sample needs no setup.")
     else:
-        cols = st.columns(5)
-        for col, (label, value) in zip(
-            cols,
-            [
-                ("Fetched", report.fetched),
-                ("Rejected", len(report.rejected)),
-                ("Duplicates", len(report.duplicates)),
-                ("New leads", len(report.leads)),
-                ("Drafted", report.enriched),
-            ],
-            strict=True,
-        ):
-            col.metric(label, value)
-        for error in report.errors:
-            st.error(error)
-        for note in report.notes:
-            st.caption(f"Note: {note}")
-        if report.leads:
-            frame = pd.DataFrame([lead.to_row() for lead in report.leads])
-            st.dataframe(
-                frame[
-                    ["business_name", "category", "website", "phone", "address", "rating", "icebreaker", "ai_use_case", "status"]
-                ],
-                width="stretch",
-                hide_index=True,
-                column_config={"website": st.column_config.LinkColumn("website")},
-            )
-            st.download_button("Download CSV", leads_to_csv(report.leads), "leads.csv", "text/csv")
-            st.download_button(
-                "Download run report (JSON)",
-                json.dumps(report.summary(), indent=2, default=str),
-                "report.json",
-                "application/json",
-            )
-        with st.expander(f"Rejected records ({len(report.rejected)})"):
-            st.dataframe(pd.DataFrame(report.rejected), width="stretch", hide_index=True)
-        with st.expander(f"Duplicates skipped ({len(report.duplicates)})"):
-            st.dataframe(pd.DataFrame(report.duplicates), width="stretch", hide_index=True)
+        show_report(current)
 
 with tab_sheet:
     if not settings.sheets_ready:
         st.info("Google Sheets is not configured (GOOGLE_SHEET_NAME and a service-account credentials file).")
     else:
-        try:
-            counts = GoogleSheetSink.open(settings.google_credentials_path, settings.google_sheet_name).status_counts()
-            if counts:
-                st.plotly_chart(px.bar(x=list(counts), y=list(counts.values()), labels={"x": "Status", "y": "Leads"}))
-            else:
-                st.info("The sheet has no leads yet.")
-        except SinkError as exc:
-            st.error(str(exc))
+        if st.button("Load sheet summary"):  # an explicit action: the Sheets API is not called on every rerun
+            st.session_state["sheet_counts"] = load_sheet_counts()
+        counts: dict[str, int] | None = st.session_state.get("sheet_counts")
+        if counts:
+            st.bar_chart(pd.Series(counts, name="Leads"))
+            st.dataframe(pd.DataFrame(counts.items(), columns=["Status", "Leads"]), hide_index=True)
+        elif counts is not None:
+            st.info("The sheet has no leads yet.")
 
 with tab_settings:
     st.subheader("Integrations")
     st.table(pd.DataFrame(settings.describe().items(), columns=["Integration", "Status"]))
     st.markdown(
         "- Secrets are read from `.env` / environment variables and are never displayed.\n"
-        "- Only business-level fields are collected; personal names, e-mail addresses and social profiles are not.\n"
-        "- AI drafts are labelled as drafts and must be reviewed before use. Figures in a draft are flagged.\n"
-        "- Read **docs/RESPONSIBLE_USE.md** before enabling any live data source."
+        "- Only business-level fields are read; columns with personal names, job titles, e-mail addresses, "
+        "personal phones and social profiles are ignored.\n"
+        "- Drafts are labelled as drafts. Figures, links, contact details and claims that are not in the "
+        "listing are flagged in **Review flags**.\n"
+        "- Runs are synchronous; with AI drafts each lead takes two paced requests.\n"
+        "- Read **docs/RESPONSIBLE_USE.md** before adding any data source."
     )
