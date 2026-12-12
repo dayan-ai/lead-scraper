@@ -21,6 +21,7 @@ from .http_policy import RateLimiter, with_retries
 from .models import STATUS_ENRICHED, STATUS_ENRICHMENT_FAILED, Lead, clean_text
 
 MAX_DRAFT_LENGTH = 400
+DEFAULT_TIMEOUT = 30.0  # seconds per completion request
 _FIGURE = re.compile(r"\d+(?:\.\d+)?\s*%|[$€£]\s?\d|\b\d+x\b", re.I)
 
 
@@ -119,10 +120,11 @@ def _business_block(lead: Lead) -> str:
     )
 
 
-def _default_groq_client(api_key: str) -> Any:
+def _default_groq_client(api_key: str, timeout: float = DEFAULT_TIMEOUT) -> Any:
+    """The Groq SDK client with its own retries OFF: ``with_retries`` is the single retry layer."""
     from groq import Groq  # optional dependency, only when AI enrichment is used
 
-    return Groq(api_key=api_key)
+    return Groq(api_key=api_key, max_retries=0, timeout=timeout)
 
 
 class GroqEnricher:
@@ -136,13 +138,14 @@ class GroqEnricher:
         sender_company: str = "our team",
         min_interval: float = 2.5,
         client: Any = None,
-        client_factory: Callable[[str], Any] = _default_groq_client,
+        client_factory: Callable[[str, float], Any] = _default_groq_client,
+        timeout: float = DEFAULT_TIMEOUT,
         sleep: Callable[[float], None] = time.sleep,
         max_tokens: int = 400,
     ) -> None:
         if not api_key and client is None:
             raise ValueError("GROQ_API_KEY is not set")
-        self._client = client if client is not None else client_factory(api_key)
+        self._client = client if client is not None else client_factory(api_key, timeout)
         self._model = model
         self._system = SYSTEM_PROMPT.format(sender=_as_data(sender_company) or "our team")
         self._limiter = RateLimiter(min_interval, sleep=sleep)

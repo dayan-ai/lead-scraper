@@ -108,3 +108,21 @@ def test_groq_empty_reply_is_a_failure():
 def test_groq_needs_a_key():
     with pytest.raises(ValueError, match="GROQ_API_KEY"):
         GroqEnricher("", model="m")
+
+
+def test_default_groq_client_has_sdk_retries_off_and_a_timeout():
+    # Audit probe R3: SDK max_retries=2 times our 3 attempts gave up to 9 requests per completion.
+    pytest.importorskip("groq")
+    from lead_scraper.enrichment import _default_groq_client
+
+    client = _default_groq_client("dummy-key", 12.0)  # constructing the client makes no network call
+    assert client.max_retries == 0 and client.timeout == 12.0
+
+
+def test_groq_enricher_retries_sdk_timeouts():
+    class APITimeoutError(Exception):  # shaped like groq.APITimeoutError
+        pass
+
+    enricher, completions, sleeps = groq([APITimeoutError("Request timed out."), "Hello.", "An idea."])
+    assert enricher.enrich(LEAD).status == STATUS_ENRICHED
+    assert len(completions.requests) == 3 and len(sleeps) == 1
