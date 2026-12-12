@@ -107,3 +107,31 @@ def test_sheet_sink_reads_existing_leads_and_counts_status():
 def test_sheet_sink_open_reports_missing_credentials(tmp_path):
     with pytest.raises(SinkError, match="credentials file not found"):
         GoogleSheetSink.open(tmp_path / "nope.json", "Leads")
+
+
+class FlakyAppendWorksheet(FakeWorksheet):
+    def __init__(self, error_status):
+        super().__init__([list(SHEET_HEADERS)])
+        self.error_status, self.calls = error_status, 0
+
+    def append_rows(self, rows, value_input_option):
+        self.calls += 1
+        if self.calls == 1:
+            err = Exception("server error")
+            err.status_code = self.error_status
+            raise err
+        super().append_rows(rows, value_input_option)
+
+
+def test_append_is_not_retried_when_it_may_have_been_applied():
+    # Audit LS-L7: a 5xx after a server-side write would have duplicated rows on retry.
+    ws = FlakyAppendWorksheet(503)
+    with pytest.raises(SinkError, match="Google Sheets request failed"):
+        GoogleSheetSink(ws, sleep=lambda _s: None).append([Lead(business_name="Acme")])
+    assert ws.calls == 1 and ws.appended == []
+
+
+def test_append_is_retried_after_a_refused_429():
+    ws = FlakyAppendWorksheet(429)
+    assert GoogleSheetSink(ws, sleep=lambda _s: None).append([Lead(business_name="Acme")]) == 1
+    assert ws.calls == 2 and len(ws.appended) == 1

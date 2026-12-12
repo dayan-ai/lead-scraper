@@ -9,14 +9,17 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from .http_policy import with_retries
+from .http_policy import is_rate_limited, with_retries
 from .models import FIELD_NAMES, Lead, LeadValidationError, lead_from_mapping
 from .sanitize import safe_row, spreadsheet_safe
+
+logger = logging.getLogger(__name__)
 
 SHEET_HEADERS: tuple[str, ...] = (
     "Business Name",
@@ -107,8 +110,22 @@ class GoogleSheetSink:
                 "service account's client_email and check the name."
             ) from exc
 
-    def _call(self, fn: Callable[[], Any]) -> Any:
-        return with_retries(fn, sleep=self._sleep)
+    def _call(self, fn: Callable[[], Any], *, idempotent: bool = True) -> Any:
+        """Run a Sheets request with bounded retries; failures become SinkError with a safe message.
+
+        Reads and the header write are idempotent and retried on any transient error. An append is
+        NOT idempotent: a timeout or 5xx may have been applied server-side, so it is retried only on
+        HTTP 429 (the request was refused), never on errors that could duplicate rows.
+        """
+        try:
+            if idempotent:
+                return with_retries(fn, sleep=self._sleep)
+            return with_retries(fn, sleep=self._sleep, is_retryable=is_rate_limited)
+        except SinkError:
+            raise
+        except Exception as exc:  # noqa: BLE001 -- the library's message may be long; log it, show the type
+            logger.warning("Google Sheets request failed", exc_info=True)
+            raise SinkError(f"Google Sheets request failed ({type(exc).__name__}); see the log for details") from exc
 
     def ensure_header(self) -> None:
         first = [c.strip() for c in self._call(lambda: self._ws.row_values(1))]
@@ -139,7 +156,7 @@ class GoogleSheetSink:
         if not leads:
             return 0
         rows = [[_cell(lead.to_row()[name]) for name in FIELD_NAMES] for lead in leads]
-        self._call(lambda: self._ws.append_rows(rows, value_input_option="RAW"))
+        self._call(lambda: self._ws.append_rows(rows, value_input_option="RAW"), idempotent=False)
         return len(rows)
 
     def status_counts(self) -> dict[str, int]:
