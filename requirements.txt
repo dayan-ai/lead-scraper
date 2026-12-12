@@ -1,8 +1,10 @@
 # Everything for the dashboard and all optional integrations.
 # The CLI with the sample/CSV sources and template drafts needs only the standard library.
-streamlit>=1.40,<2
-pandas>=2.1,<4
-groq>=0.11,<2
+# Lower bounds were verified by running the full test suite (incl. the dashboard AppTest) with exactly
+# these versions on Python 3.13 (see CONTRIBUTING.md). streamlit 1.48 and groq 0.11 were tried and fail.
+streamlit>=1.49,<2
+pandas>=2.2.3,<4
+groq>=0.13.1,<2
 gspread>=6.0,<7
 google-auth>=2.25,<3
 python-dotenv>=1.0,<2
