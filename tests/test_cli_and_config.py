@@ -6,7 +6,7 @@ import sys
 import pytest
 
 from lead_scraper.cli import main
-from lead_scraper.config import DEFAULT_GROQ_MODEL, Settings, SettingsError, load_settings
+from lead_scraper.config import DEFAULT_GROQ_MODEL, MAX_RESULTS_CAP, Settings, SettingsError, is_enabled, load_settings
 
 
 def test_load_settings_from_env_without_side_effects():
@@ -22,6 +22,39 @@ def test_describe_and_repr_never_reveal_secrets():
     assert "secret" not in repr(s) and "secret" not in str(s)  # audit probe A7
     assert s.describe()["Groq AI enrichment"].startswith("configured")
     assert set(s.describe()) == {"Groq AI enrichment", "Google Sheets"}
+
+
+def test_public_demo_ignores_every_integration_variable():
+    env = {
+        "LEAD_SCRAPER_PUBLIC_DEMO": "1",
+        "GROQ_API_KEY": "secret-key",
+        "GOOGLE_SHEET_NAME": "Leads",
+        "GOOGLE_SHEETS_CREDENTIALS_PATH": __file__,  # an existing file: sheets would otherwise be ready
+        "GROQ_TIMEOUT_SECONDS": "0",  # invalid, but irrelevant to the demo: it must not stop the page
+    }
+    s = load_settings(env)
+    assert s.public_demo and not s.groq_ready and not s.sheets_ready
+    assert s.max_results_cap == 25 and s.run_cooldown_seconds == 5.0
+    assert "secret" not in json.dumps(s.describe()) and "secret" not in repr(s)
+    assert {k: v for k, v in s.describe().items() if k != "Public demo mode"} == dict.fromkeys(
+        ["CSV upload", "Groq AI enrichment", "Google Sheets"], "disabled in the public demo"
+    )
+
+
+def test_public_demo_is_off_unless_explicitly_enabled():
+    local = load_settings({"GROQ_API_KEY": "k"})
+    assert not local.public_demo and local.groq_ready
+    assert local.max_results_cap == MAX_RESULTS_CAP and local.run_cooldown_seconds == 0.0
+    assert load_settings({}, public_demo=True).public_demo  # the dashboard passes a Streamlit secret this way
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled"),
+    [("1", True), ("true", True), (" YES ", True), ("on", True), (1, True), (True, True)]
+    + [("0", False), ("false", False), ("", False), ("no", False), ("2", False), (None, False)],
+)
+def test_public_demo_flag_values(value, enabled):
+    assert is_enabled(value) is enabled
 
 
 @pytest.mark.parametrize(
