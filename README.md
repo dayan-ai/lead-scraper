@@ -8,7 +8,7 @@
 Find real businesses by city and category, clean and de-duplicate them, draft outreach notes for a person to
 review, and export the result as CSV, JSON or a Google Sheet. Discovery runs on a packaged, read-only
 **OpenStreetMap snapshot of Pakistan** (49,393 businesses), so searches are fast, offline and free.
-**No web scraper is included**, and no personal data is collected.
+**No web scraper is included**, and only business fields are read.
 
 **Live app:** [lead-pipeline.streamlit.app](https://lead-pipeline.streamlit.app/) (public, rate-limited configuration).
 
@@ -21,9 +21,9 @@ review, and export the result as CSV, JSON or a Google Sheet. Discovery runs on 
 | **Discovery** | Search the OSM snapshot by city, OSM category (`amenity=restaurant`, `shop=bakery`) or name keyword. Every lead links to its OpenStreetMap object. |
 | **Other sources** | Import a CSV you are entitled to use, run the synthetic sample, or plug in your own `LeadSource`. |
 | **Validation** | Business fields only; `http`/`https` websites (private-network hosts rejected); size caps; control and bidi characters removed. Rows without a business name are rejected with the reason. |
-| **Privacy** | Columns that usually hold personal data (names, e-mail, personal phones, social profiles) are never read, and contact exports never yield a person's profile URL or own phone. |
+| **Privacy** | CSV columns that usually hold personal data (contact names, e-mail, personal phones, social profiles) are never read, and LinkedIn `/in/` and Facebook `profile.php` URLs are rejected as websites. Values in business fields are not screened further: a sole trader's name or phone in OSM or your CSV can still identify a person, so review exports before use. |
 | **De-duplication** | By registrable domain, phone, and name + street, within a run and against an earlier run or your Sheet. Shared hosts (link shorteners, social, marketplaces) are never an identity, and chain branches stay separate. |
-| **Results** | Paginated table, a contact filter (only businesses with a phone or website), review flags, and downloads of the full result as CSV or JSON plus a JSON run report. |
+| **Results** | Results table with review flags (paged in the public deployment), a contact filter (only businesses with a phone or website), and downloads of the full result as CSV or JSON plus a JSON run report. |
 | **Drafts** | Template drafts (no AI) or optional Groq drafts. Every draft is checked for figures, links, e-mail addresses, phone numbers and claims that are not in the lead's record. |
 | **Exports** | CSV with spreadsheet formula-injection protection, JSON, and Google Sheets (`RAW` writes) when configured. |
 
@@ -69,7 +69,7 @@ are mapped more completely than others. To rebuild: `pip install -e ".[osm-build
 
 ```bash
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt                  # or: pip install -e ".[dashboard,ai,sheets,dotenv]"
+pip install -r requirements-dev.txt -e .             # or: pip install -e ".[dashboard,ai,sheets,dotenv]"
 streamlit run app.py                                 # http://localhost:8501, bound to localhost only
 ```
 
@@ -91,9 +91,9 @@ errors (the CSV is still written), **2** bad arguments or configuration (checked
 ### Dashboard
 
 Choose a source, enter a city, category or keyword, optionally tick *Only businesses with a phone or website*,
-and run. Results are paginated; the download buttons export **all** results of the last successful search as
-CSV or JSON, plus the run report. The public deployment allows up to 500 OSM results per search (25 per page) and
-one search every 5 seconds, and turns off CSV upload, AI drafts and Google Sheets; a local run has no such limits.
+and run. The download buttons export **all** results of the last successful search as CSV or JSON, plus the run
+report. The public deployment pages OSM results (up to 500 per search, 25 per page), allows one search every 5
+seconds, and turns off CSV upload, AI drafts and Google Sheets; a local run has no such limits.
 Deployment notes: [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
 
 | Results and downloads | Public-configuration settings |

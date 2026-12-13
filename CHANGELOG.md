@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format is based on
 - Real business discovery from a packaged, read-only OpenStreetMap snapshot of Pakistan (49,393 business
   records from the Geofabrik Pakistan extract, built 2026-12-13; ODbL). Search by city, OSM category or keyword;
   every lead links to its OSM object. Built reproducibly with `tools/build_osm_dataset.py`.
-- Paginated results in the dashboard, a contact filter (only businesses with a phone or website), and
+- Paginated OSM results in the public dashboard, a contact filter (only businesses with a phone or website), and
   full-result CSV/JSON downloads; `--json-out` in the CLI.
 - Parameterised SQLite search, bounded inputs, private-network website rejection and export-path collision checks.
 
