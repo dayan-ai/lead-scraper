@@ -7,9 +7,11 @@ a locally built OpenStreetMap business snapshot for Pakistan, an optional synthe
 authorized CSV imports. It validates and de-duplicates records, optionally drafts outreach notes
 for a person to review, and exports CSV and JSON. Search runs offline with no accounts or API keys.
 
-**Hosted demo:** the app searches its packaged Pakistan OSM database without visitor uploads or
-live search calls. The existing deployment is not replaced until the database-backed build and
-hosted behavior are verified. See [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
+**Live app:** [lead-pipeline.streamlit.app](https://lead-pipeline.streamlit.app/). Search the
+packaged Pakistan OpenStreetMap snapshot by city, category, or keyword; results link to their OSM
+source objects, and CSV and JSON downloads are available. Searches are offline and do not call
+live third-party search services. See [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md) for
+the public-demo safeguards and hosted configuration.
 
 ![Results on the synthetic sample](docs/screenshots/01-results.jpg)
 
