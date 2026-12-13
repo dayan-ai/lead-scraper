@@ -91,7 +91,12 @@ $env:LEAD_SCRAPER_PUBLIC_DEMO = "1"; streamlit run app.py # Windows PowerShell
   - `server.address = "localhost"` keeps local runs reachable only from your own machine. Community
     Cloud's manager process health-checks the app at `http://localhost:8501/healthz` from inside
     the same container, so a localhost binding should work there as well. Do not set
-    `server.port`: Community Cloud expects 8501. **This has not been confirmed by a deploy yet.**
+    `server.port`: Community Cloud expects 8501. The official
+    [Community Cloud limitations page](https://docs.streamlit.io/deploy/streamlit-community-cloud/status) lists the
+    options Cloud overrides (`client.showErrorDetails`, `runner.fastReruns`, `server.runOnSave`,
+    `server.enableXsrfProtection`, `browser.gatherUsageStats`); `server.address` is not among them, and the docs
+    do not say how Cloud's proxy reaches the app. **So the binding is confirmed only by the first deploy** (step 6
+    checks it).
     If the app never becomes healthy and the logs show it listening only on `localhost`, remove the
     `address` line on the deployed branch, and run locally with
     `streamlit run app.py --server.address localhost`.
