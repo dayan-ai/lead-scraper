@@ -51,7 +51,20 @@ jobs:
       - run: pip wheel --no-deps -w "$RUNNER_TEMP/dist" .
       - run: pip install "$RUNNER_TEMP"/dist/*.whl
       - run: cd "$RUNNER_TEMP" && lead-scraper run --city Lahore --country Pakistan --keyword software --max-results 3 --out leads.csv --json-out leads.json --report report.json --enricher none
-      - run: cd "$RUNNER_TEMP" && python -c "import csv,json,pathlib; rows=list(csv.DictReader(pathlib.Path('leads.csv').open(encoding='utf-8'))); exported=json.loads(pathlib.Path('leads.json').read_text(encoding='utf-8')); assert rows and len(rows)==len(exported); assert all(row['source_ref'].startswith('https://www.openstreetmap.org/') for row in rows); assert all(row['source_ref'].startswith('https://www.openstreetmap.org/') for row in exported); print(f'Clean-install OSM search and CSV/JSON exports verified: {len(rows)} rows')"
+      - run: |
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import csv
+          import json
+          from pathlib import Path
+
+          rows = list(csv.DictReader(Path("leads.csv").open(encoding="utf-8")))
+          exported = json.loads(Path("leads.json").read_text(encoding="utf-8"))
+          assert rows and len(rows) == len(exported)
+          assert all(row["source_ref"].startswith("https://www.openstreetmap.org/") for row in rows)
+          assert all(row["source_ref"].startswith("https://www.openstreetmap.org/") for row in exported)
+          print(f"Clean-install OSM search and CSV/JSON exports verified: {len(rows)} rows")
+          PY
 
   dependency-audit:
     name: Dependency audit (pip-audit)
