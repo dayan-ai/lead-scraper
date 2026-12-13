@@ -92,7 +92,9 @@ class OsmDatabaseSource:
                 location_single = parts[0]
         category_filter = normalize_search_term(query.category) or None
         keyword_query = _fts_query(query.keyword)
-        if not any((city_filter, country_filter, location_city, location_country, location_single, category_filter, keyword_query)):
+        if not any(
+            (city_filter, country_filter, location_city, location_country, location_single, category_filter, keyword_query)
+        ):
             raise SourceError("Enter a city, category, or keyword to search the OpenStreetMap dataset.")
 
         try:
