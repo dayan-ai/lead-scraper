@@ -2,16 +2,17 @@
 
 [![CI](https://github.com/dayan-ai/lead-scraper/actions/workflows/ci.yml/badge.svg)](https://github.com/dayan-ai/lead-scraper/actions/workflows/ci.yml)
 
-**No web scraper or live third-party search API is included.** This is a lead pipeline backed by
-a locally built OpenStreetMap business snapshot for Pakistan, an optional synthetic sample, and
-authorized CSV imports. It validates and de-duplicates records, optionally drafts outreach notes
-for a person to review, and exports CSV and JSON. Search runs offline with no accounts or API keys.
+**No web scraper is included.** Business discovery uses OpenStreetMap, an authorized open data source:
+a **live search** (Nominatim geocoding + one Overpass API query per run, free and within the OSM usage
+policies) for a category and target location anywhere in the world, or the packaged **offline Pakistan
+snapshot**. You can also import a CSV you are entitled to use. Records keep their OSM source links; data ©
+OpenStreetMap contributors, ODbL. The pipeline validates and de-duplicates records, optionally drafts outreach
+notes for a person to review, and exports CSV, JSON or Google Sheets (where configured).
 
-**Live app:** [lead-pipeline.streamlit.app](https://lead-pipeline.streamlit.app/). Search the
-packaged Pakistan OpenStreetMap snapshot by city, category, or keyword; results link to their OSM
-source objects, and CSV and JSON downloads are available. Searches are offline and do not call
-live third-party search services. See [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md) for
-the public-demo safeguards and hosted configuration.
+**Live app:** [lead-pipeline.streamlit.app](https://lead-pipeline.streamlit.app/). Choose *OpenStreetMap live
+search*, enter a category (e.g. `dentist`) and a city, and download CSV or JSON. The hosted app keeps AI drafts
+and Google Sheets off and processes an uploaded CSV in memory only. CLI: `python -m lead_scraper run --source
+osm-live --category dentist --city Austin --country USA`.
 
 ![Results on the synthetic sample](docs/screenshots/01-results.jpg)
 
