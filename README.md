@@ -100,6 +100,12 @@ Headers are matched case-insensitively; spaces and punctuation count as `_` (`Co
 no business-name header fails with the list above; if a `name` column really holds the business
 name, rename it to `business_name`.
 
+**Contact exports.** If a file has a column naming a person (`name`, `first_name`, `last_name`,
+`full_name` and similar), it is treated as a contact export: its generic `url`, `phone` and `telephone`
+columns are not read either (they usually hold the person's profile and own number), only explicit
+business headers such as `website` and `business_phone`. LinkedIn member-profile URLs (`/in/`, `/pub/`)
+and Facebook `profile.php` links are never accepted as a business website from any source.
+
 ## Configuration
 
 All settings are optional and read from environment variables or a `.env` file (see

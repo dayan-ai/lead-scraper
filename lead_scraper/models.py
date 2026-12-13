@@ -68,6 +68,15 @@ def clean_text(value: Any, max_length: int = MAX_TEXT_LENGTH) -> str:
     return text[:max_length]
 
 
+def _is_personal_profile(host: str, path: str) -> bool:
+    """A URL that identifies a person, never a business website (LinkedIn member profiles, Facebook profile.php)."""
+    bare = host.removeprefix("www.").removeprefix("m.")
+    lowered = path.lower()
+    if bare.endswith("linkedin.com") and lowered.startswith(("/in/", "/pub/")):
+        return True
+    return bare.endswith("facebook.com") and lowered.startswith("/profile.php")
+
+
 def normalize_url(value: Any) -> str:
     """An http(s) URL with a plausible host, or '' (javascript:, data:, etc. are dropped)."""
     text = clean_text(value)
@@ -82,6 +91,8 @@ def normalize_url(value: Any) -> str:
         return ""
     host = (parts.hostname or "").lower()
     if parts.scheme.lower() not in ("http", "https") or "." not in host:
+        return ""
+    if _is_personal_profile(host, parts.path or ""):
         return ""
     netloc = host + (f":{port}" if port else "")
     return f"{parts.scheme.lower()}://{netloc}{parts.path or ''}" + (f"?{parts.query}" if parts.query else "")

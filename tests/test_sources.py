@@ -27,9 +27,10 @@ def test_search_query_validates_max_results():
 def test_csv_source_maps_aliases_rejects_bad_rows_and_ignores_personal_columns():
     result = CsvSource(text=CSV, label="list.csv").fetch(SearchQuery(max_results=50))
     assert [lead.business_name for lead in result.leads] == ["Acme Dental", "Beta Bistro"]
-    assert result.leads[0].website == "https://acme.example"
+    # The file has person-level columns (Email, First_Name), so its generic URL/Phone are not read (NF-1).
+    assert result.leads[0].website == "" and result.leads[0].phone == ""
     assert result.rejected[0].ref == "list.csv:row 3" and "missing business name" in result.rejected[0].reason
-    assert result.notes == ("ignored columns that may hold personal data: Email, First_Name",)
+    assert result.notes == ("ignored columns that may hold personal data: Email, First_Name, Phone, URL",)
     assert all("owner@" not in str(lead.to_row()) and "Pat" not in str(lead.to_row()) for lead in result.leads)
 
 
@@ -68,7 +69,7 @@ def test_contact_export_reads_the_company_not_the_persons_name():
     result = CsvSource(text=text).fetch(SearchQuery())
     assert [lead.business_name for lead in result.leads] == ["Acme Dental"]
     assert "Jane" not in str(result.leads[0].to_row())
-    assert result.notes == ("ignored columns that may hold personal data: Email, Name",)
+    assert result.notes == ("ignored columns that may hold personal data: Email, Name, Phone",)
 
 
 def test_people_only_export_is_refused_with_the_accepted_headers():
@@ -103,3 +104,31 @@ def test_row_cap_is_reported_not_silent():
     assert "only the first 10,000 data rows were read" in result.notes[-1]
     exact = CsvSource(text="business_name\n" + "\n".join(f"B{i}" for i in range(MAX_CSV_ROWS))).fetch(SearchQuery())
     assert not exact.input_truncated and len(exact.leads) == MAX_CSV_ROWS
+
+
+def test_contact_export_generic_url_and_phone_are_not_read():
+    # A LinkedIn-style connections export: URL is the member's profile, and a contact list's
+    # Phone is the person's own number. Neither may become a business field (NF-1).
+    text = (
+        "First Name,Last Name,URL,Email Address,Company,Position,Phone\n"
+        "Jane,Doe,https://www.linkedin.com/in/jane-doe-123,jane@example.com,Acme Dental,Owner,+1 512 555 0101\n"
+    )
+    result = CsvSource(text=text).fetch(SearchQuery())
+    (lead,) = result.leads
+    assert lead.business_name == "Acme Dental"
+    assert lead.website == "" and lead.phone == ""
+    assert "URL" in result.notes[0] and "Phone" in result.notes[0]
+
+
+def test_contact_export_still_reads_explicit_business_columns():
+    text = "Name,Company,Website,Business Phone\nJane Doe,Acme Dental,acme-dental.example,(512) 555-0101\n"
+    (lead,) = CsvSource(text=text).fetch(SearchQuery()).leads
+    assert lead.website == "https://acme-dental.example"
+    assert lead.phone == "(512) 555-0101"
+
+
+def test_business_list_without_person_columns_reads_generic_url_and_phone():
+    text = "Company,URL,Phone\nAcme Dental,acme-dental.example,(512) 555-0101\n"
+    (lead,) = CsvSource(text=text).fetch(SearchQuery()).leads
+    assert lead.website == "https://acme-dental.example"
+    assert lead.phone == "(512) 555-0101"

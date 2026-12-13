@@ -62,6 +62,14 @@ COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
     "rating": ("rating", "totalscore"),
     "reviews_count": ("reviews_count", "reviewscount", "reviews"),
 }
+# Generic headers that hold a person's profile URL or own phone number in contact exports
+# (e.g. a LinkedIn connections export). Not read when the file has a person-name column.
+PERSON_EXPORT_GENERIC_HEADERS = frozenset({"url", "phone", "telephone"})
+# Columns naming the person a row is about. Their presence marks a contact export; owner or
+# contact fields alone do not, because business lists often carry them beside the business phone.
+PERSON_IDENTITY_HEADERS = frozenset(
+    {"name", "full_name", "first_name", "last_name", "firstname", "lastname", "given_name", "family_name", "surname"}
+)
 # Recognised but deliberately not read: they usually hold data about a person.
 PERSONAL_DATA_COLUMNS = frozenset(
     {
@@ -214,12 +222,17 @@ class CsvSource:
     @staticmethod
     def _column_map(headers: Iterable[str]) -> tuple[dict[str, str], list[str]]:
         lowered = {normalize_header(h): h for h in headers if h and normalize_header(h)}
+        ignored_personal = sorted(h for k, h in lowered.items() if k in PERSONAL_DATA_COLUMNS)
+        # A file with a person-name column is a contact export: its generic "URL" is usually a
+        # person's profile and its "Phone" the person's own number, so only explicitly
+        # business-labelled website/phone headers are read from it.
+        skip = PERSON_EXPORT_GENERIC_HEADERS if PERSON_IDENTITY_HEADERS & lowered.keys() else frozenset()
         mapping = {}
         for target, aliases in COLUMN_ALIASES.items():
-            found = next((lowered[a] for a in aliases if a in lowered), None)
+            found = next((lowered[a] for a in aliases if a in lowered and a not in skip), None)
             if found:
                 mapping[target] = found
-        ignored_personal = sorted(h for k, h in lowered.items() if k in PERSONAL_DATA_COLUMNS)
+        ignored_personal += sorted(h for k, h in lowered.items() if k in skip)
         return mapping, ignored_personal
 
     def fetch(self, query: SearchQuery) -> SourceResult:

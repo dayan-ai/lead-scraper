@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format is based on
 
 A hardening pass after an independent quality audit. Finding IDs refer to that audit.
 
+### Security (post-review)
+
+- Contact exports: when a CSV has a person-name column, its generic `url`/`phone`/`telephone` columns are no longer read, and LinkedIn member-profile and Facebook `profile.php` URLs are never accepted as a business website (final-review finding NF-1; the behaviour also existed in 0.2.0).
+
 ### Changed (behaviour)
 - CSV business names are read only from explicit business headers; `name` and `title` are treated
   as personal data and reported as ignored. A CSV with no business-name column is refused with the
