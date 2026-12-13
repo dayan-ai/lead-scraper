@@ -12,7 +12,7 @@ review, and export the result as CSV, JSON or a Google Sheet. Discovery runs on 
 
 **Live app:** [lead-pipeline.streamlit.app](https://lead-pipeline.streamlit.app/) (public, rate-limited configuration).
 
-![Lahore restaurants found in the OpenStreetMap snapshot](docs/screenshots/01-results.jpg)
+![Live app: Lahore restaurants with a phone or website](docs/screenshots/01-results.jpg)
 
 ## Features
 
@@ -96,9 +96,9 @@ CSV or JSON, plus the run report. The public deployment allows up to 500 OSM res
 one search every 5 seconds, and turns off CSV upload, AI drafts and Google Sheets; a local run has no such limits.
 Deployment notes: [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
 
-| Results table | Settings and dataset |
+| Results and downloads | Public-configuration settings |
 |---|---|
-| ![Paginated results with review flags](docs/screenshots/02-results-table.jpg) | ![Integrations and dataset statistics](docs/screenshots/03-settings.jpg) |
+| ![Lahore restaurants with websites, phones and addresses](docs/screenshots/02-results-table.jpg) | ![Integrations turned off in the public configuration](docs/screenshots/03-settings.jpg) |
 
 ## Configuration
 
@@ -127,9 +127,10 @@ ruff check . && ruff format --check . && mypy
 CI runs lint, strict type checks and the test suite on Python 3.10–3.13, builds and smoke-tests the wheel, audits
 dependencies with `pip-audit`, and scans for secrets with gitleaks.
 
-Live acceptance (2026-12-13): the public app loaded for a signed-out visitor; a search for `amenity=restaurant` in
-Lahore matched 4,959 records, removed 184 duplicates, kept 500 (the public cap) and offered CSV and JSON downloads
-of all 500.
+Live acceptance (2026-12-13, signed-out visitor on the public app): `amenity=restaurant` in Lahore matched 150
+records, removed 2 duplicates and returned 148 new leads with CSV and JSON downloads of all 148. With *Only
+businesses with a phone or website* ticked, the same search returned 17 leads, each with a phone or website.
+The installed 0.3.0 wheel ran the same query from the CLI outside the repository.
 
 ## Limitations
 
