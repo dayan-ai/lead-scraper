@@ -37,6 +37,7 @@ from lead_scraper.dedupe import keys_for_existing
 from lead_scraper.enrichment import Enricher, GroqEnricher, TemplateEnricher
 from lead_scraper.models import Lead
 from lead_scraper.osm_data import MAX_SEARCH_TERM_LENGTH, OsmDatabaseSource, database_summary, is_coordinate_only_name
+from lead_scraper.osm_live import OsmLiveSource
 from lead_scraper.pipeline import PipelineReport, run_pipeline
 from lead_scraper.sinks import GoogleSheetSink, SinkError, leads_to_csv, leads_to_json
 from lead_scraper.sources import MAX_CSV_ROWS, CsvSource, LeadSource, SampleSource, SearchQuery, SourceError
@@ -60,11 +61,12 @@ RESULT_COLUMNS = {
 }
 SOURCE_LABELS = {
     "osm": "OpenStreetMap Pakistan (offline dataset)",
+    "osm_live": "OpenStreetMap live search (worldwide)",
     "csv": "Import an authorized CSV",
     "sample": "Synthetic sample (optional)",
 }
 ENRICHER_LABELS = {"template": "Template drafts (no AI)", "groq": "AI drafts via Groq", "none": "No drafts"}
-DEMO_BANNER = "Public demo · packaged OpenStreetMap data · template drafts only · no external search calls"
+DEMO_BANNER = "Public demo · OpenStreetMap live search or packaged snapshot · template drafts only · no web scraping"
 
 st.set_page_config(page_title=TITLE, page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
 
@@ -86,8 +88,8 @@ st.markdown(
 </style>
 <div class="banner">
   <h1>⚡ Lead Scraper — OpenStreetMap business discovery</h1>
-  <p>Search a local OSM snapshot → validate → de-duplicate → optional outreach drafts → CSV / JSON.
-     No web scraping or live third-party search calls.</p>
+  <p>Search OpenStreetMap live or a local snapshot → validate → de-duplicate → optional outreach drafts →
+     CSV / JSON. No web scraping.</p>
 </div>
 """,
     unsafe_allow_html=True,
@@ -114,9 +116,9 @@ if DEMO:
 # ── Sidebar ─────────────────────────────────────────────────────────────
 with st.sidebar:
     st.header("Run")
-    source_options = ["osm", "sample"] if DEMO else list(SOURCE_LABELS)
+    source_options = list(SOURCE_LABELS)
     source_key = str(st.radio("Source", source_options, format_func=lambda key: SOURCE_LABELS[key]))
-    upload = st.file_uploader("CSV file", type=["csv"]) if source_key == "csv" and not DEMO else None
+    upload = st.file_uploader("CSV file", type=["csv"]) if source_key == "csv" else None
     category = st.text_input("Category", placeholder="e.g. amenity=restaurant, dentist", max_chars=MAX_SEARCH_TERM_LENGTH)
     keyword = st.text_input("Business type / keyword", placeholder="e.g. dentist, restaurant", max_chars=MAX_SEARCH_TERM_LENGTH)
     city = st.text_input("City", placeholder="e.g. Lahore", max_chars=MAX_SEARCH_TERM_LENGTH)
@@ -152,26 +154,27 @@ with st.sidebar:
             st.caption(
                 f"Public demo limits: up to {DEMO_SEARCH_RESULT_CAP} OSM results per search "
                 f"({DEMO_PAGE_LIMIT} per page) and one search every {settings.run_cooldown_seconds:g} s. "
-                "CSV upload, AI drafts and Google Sheets are off."
+                "AI drafts and Google Sheets are off."
             )
         else:
             st.caption(
                 f"Public demo limits: up to {cap} new leads per run and one run every "
-                f"{settings.run_cooldown_seconds:g} s. CSV upload, AI drafts and Google Sheets are off."
+                f"{settings.run_cooldown_seconds:g} s. AI drafts and Google Sheets are off; an uploaded CSV is "
+                "processed in memory and never stored."
             )
     else:
         use_sheet = st.checkbox("Skip leads already in my Google Sheet and append new ones", disabled=not settings.sheets_ready)
     run_clicked = st.button("Run pipeline", type="primary", width="stretch")
-    st.caption(f"v{__version__} · local OSM snapshot · no live search calls · see docs/RESPONSIBLE_USE.md")
+    st.caption(f"v{__version__} · OpenStreetMap live search or local snapshot · see docs/RESPONSIBLE_USE.md")
 
 
 def build_source() -> LeadSource:
+    if source_key == "osm_live":
+        return OsmLiveSource()
     if source_key == "osm":
         return OsmDatabaseSource()
     if source_key == "sample":
         return SampleSource()
-    if DEMO:  # the demo accepts no visitor data, whatever the request says
-        raise ValueError("CSV import is disabled in the public demo.")
     if upload is None:
         raise ValueError("Choose a CSV file first.")
     return CsvSource(text=upload.getvalue(), label=upload.name)

@@ -37,7 +37,7 @@ def test_public_demo_ignores_every_integration_variable():
     assert s.max_results_cap == 25 and s.run_cooldown_seconds == 5.0
     assert "secret" not in json.dumps(s.describe()) and "secret" not in repr(s)
     assert {k: v for k, v in s.describe().items() if k != "Public demo mode"} == dict.fromkeys(
-        ["CSV upload", "Groq AI enrichment", "Google Sheets"], "disabled in the public demo"
+        ["Groq AI enrichment", "Google Sheets"], "disabled in the public demo"
     )
 
 

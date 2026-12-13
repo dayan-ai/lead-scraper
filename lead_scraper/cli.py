@@ -46,7 +46,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run the pipeline once")
-    run.add_argument("--source", choices=("osm", "sample", "csv"), default="osm")
+    run.add_argument("--source", choices=("osm", "osm-live", "sample", "csv"), default="osm")
     run.add_argument("--csv", type=Path, help="input CSV for --source csv")
     run.add_argument("--keyword", default="", help="business type, e.g. 'dental'")
     run.add_argument("--location", default="", help="e.g. 'Austin, TX'")
@@ -67,6 +67,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def build_source(args: argparse.Namespace, settings: Settings) -> LeadSource:
+    if args.source == "osm-live":
+        from .osm_live import OsmLiveSource
+
+        return OsmLiveSource()
     if args.source == "osm":
         from .osm_data import OsmDatabaseSource
 

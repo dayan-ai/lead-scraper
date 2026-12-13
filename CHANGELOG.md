@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may change behaviour).
 
+## [Unreleased]
+
+### Added
+
+- Live OpenStreetMap business search anywhere in the world: Nominatim geocoding plus one Overpass query per run,
+  rate-limited, with fallback Overpass instances (`--source osm-live` in the CLI; a dashboard source next to the offline snapshot).
+- The public dashboard accepts an authorized CSV import, processed in memory and never stored.
+
 ## [0.3.0] — 2026-12-13
 
 ### Added (business discovery)

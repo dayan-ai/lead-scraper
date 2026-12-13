@@ -42,6 +42,7 @@ def test_dashboard_offers_only_permitted_sources_and_runs_on_the_sample(hermetic
     assert not at.exception
     assert at.sidebar.radio[0].options == [
         "OpenStreetMap Pakistan (offline dataset)",
+        "OpenStreetMap live search (worldwide)",
         "Import an authorized CSV",
         "Synthetic sample (optional)",
     ]
@@ -94,7 +95,7 @@ def test_invalid_settings_are_shown_not_raised(hermetic, monkeypatch):
 
 
 # ── Public demo mode (LEAD_SCRAPER_PUBLIC_DEMO=1, e.g. on Streamlit Community Cloud) ──────────────
-DEMO_BANNER = "Public demo · packaged OpenStreetMap data · template drafts only · no external search calls"
+DEMO_BANNER = "Public demo · OpenStreetMap live search or packaged snapshot · template drafts only · no web scraping"
 
 
 @pytest.fixture
@@ -114,20 +115,23 @@ def test_public_demo_offers_osm_and_optional_sample_with_template_drafts(demo):
     assert [i.value for i in at.info][0] == DEMO_BANNER
     assert at.sidebar.radio[0].options == [
         "OpenStreetMap Pakistan (offline dataset)",
+        "OpenStreetMap live search (worldwide)",
+        "Import an authorized CSV",
         "Synthetic sample (optional)",
     ]
-    assert at.sidebar.radio[0].value == "osm"
-    assert len(at.get("file_uploader")) == 0  # no upload widget at all: no visitor data is accepted
+    assert at.sidebar.radio[0].value == "osm"  # offline default: no external calls until live search is chosen
+    assert len(at.get("file_uploader")) == 0  # only shown once the CSV source is chosen
     assert at.sidebar.selectbox[0].options == ["Template drafts (no AI)"]  # no Groq although a key is set
     assert [c.label for c in at.sidebar.checkbox] == ["Only businesses with a phone or website"]
     assert [t.label for t in at.tabs] == ["Results", "Settings"]
     assert at.sidebar.slider[0].max == 25
     status = dict(at.table[0].value.itertuples(index=False))
-    assert status["Groq AI enrichment"] == status["Google Sheets"] == status["CSV upload"] == "disabled in the public demo"
+    assert status["Groq AI enrichment"] == status["Google Sheets"] == "disabled in the public demo"
 
 
 def test_public_demo_searches_the_packaged_osm_database_without_synthetic_fallback(demo):
     at = AppTest.from_file(APP, default_timeout=60).run()
+    at.sidebar.radio[0].set_value("osm").run()  # the packaged snapshot: no network in tests
     at.sidebar.text_input[0].set_value("amenity=restaurant")
     at.sidebar.text_input[2].set_value("Lahore")
     at = run_clicked(at)
@@ -355,7 +359,7 @@ def test_public_demo_paginates_stably_and_exports_all_returned_records(demo, mon
 def test_public_demo_can_be_switched_on_by_a_streamlit_secret(hermetic):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert DEMO_BANNER not in [i.value for i in at.info]  # off by default
-    assert len(at.sidebar.radio[0].options) == 3 and at.sidebar.slider[0].max == 100
+    assert len(at.sidebar.radio[0].options) == 4 and at.sidebar.slider[0].max == 100
 
     at = AppTest.from_file(APP, default_timeout=60)
     at.secrets["LEAD_SCRAPER_PUBLIC_DEMO"] = "1"  # what Community Cloud's Secrets box provides
@@ -364,5 +368,7 @@ def test_public_demo_can_be_switched_on_by_a_streamlit_secret(hermetic):
     assert [i.value for i in at.info][0] == DEMO_BANNER
     assert at.sidebar.radio[0].options == [
         "OpenStreetMap Pakistan (offline dataset)",
+        "OpenStreetMap live search (worldwide)",
+        "Import an authorized CSV",
         "Synthetic sample (optional)",
     ]
