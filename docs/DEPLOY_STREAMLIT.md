@@ -95,7 +95,7 @@ $env:LEAD_SCRAPER_PUBLIC_DEMO = "1"; streamlit run app.py # Windows PowerShell
     [Community Cloud limitations page](https://docs.streamlit.io/deploy/streamlit-community-cloud/status) lists the
     options Cloud overrides (`client.showErrorDetails`, `runner.fastReruns`, `server.runOnSave`,
     `server.enableXsrfProtection`, `browser.gatherUsageStats`); `server.address` is not among them, and the docs
-    do not say how Cloud's proxy reaches the app. **So the binding is confirmed only by the first deploy** (step 6
+    do not say how Cloud's proxy reaches the app. **So the binding is confirmed only by the first deploy** (step 7
     checks it).
     If the app never becomes healthy and the logs show it listening only on `localhost`, remove the
     `address` line on the deployed branch, and run locally with
