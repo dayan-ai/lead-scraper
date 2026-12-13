@@ -156,6 +156,22 @@ def test_output_path_that_is_a_folder_is_refused(tmp_path, capsys):
     assert "is a folder" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("first_flag", "second_flag"),
+    [("--out", "--report"), ("--out", "--json-out"), ("--report", "--json-out")],
+)
+def test_cli_rejects_shared_output_paths_before_writing(first_flag, second_flag, tmp_path, capsys):
+    output = tmp_path / "existing-output"
+    output.write_text("preserve this file", encoding="utf-8")
+    argv = ["run", "--source", "sample", first_flag, str(output), second_flag, str(output)]
+
+    assert main(argv, settings=Settings()) == 2
+    captured = capsys.readouterr()
+    assert "must use different output paths" in captured.err
+    assert "Fetching" not in captured.err
+    assert output.read_text(encoding="utf-8") == "preserve this file"
+
+
 def test_invalid_environment_setting_exits_2(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)  # no .env here
     monkeypatch.setenv("GROQ_MIN_INTERVAL_SECONDS", "inf")

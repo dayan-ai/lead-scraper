@@ -129,6 +129,18 @@ class RunPlan:
 
 def _prepare(args: argparse.Namespace, settings: Settings | None) -> RunPlan:
     settings = settings or load_settings()
+    output_paths = [("--out", args.out)]
+    if args.report:
+        output_paths.append(("--report", args.report))
+    if args.json_out:
+        output_paths.append(("--json-out", args.json_out))
+    seen_paths: dict[Path, str] = {}
+    for flag, path in output_paths:
+        resolved = path.resolve()
+        previous_flag = seen_paths.get(resolved)
+        if previous_flag:
+            raise ConfigError(f"{previous_flag} and {flag} must use different output paths")
+        seen_paths[resolved] = flag
     check_writable(args.out, "--out")
     if args.report:
         check_writable(args.report, "--report")
