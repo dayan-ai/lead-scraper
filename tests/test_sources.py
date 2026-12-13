@@ -37,6 +37,13 @@ def test_csv_source_maps_aliases_rejects_bad_rows_and_ignores_personal_columns()
 def test_csv_source_filters_by_keyword_and_location():
     assert [x.business_name for x in CsvSource(text=CSV).fetch(SearchQuery(keyword="dent")).leads] == ["Acme Dental"]
     assert [x.business_name for x in CsvSource(text=CSV).fetch(SearchQuery(location="seattle")).leads] == ["Beta Bistro"]
+    assert [x.business_name for x in CsvSource(text=CSV).fetch(SearchQuery(category="dentist")).leads] == ["Acme Dental"]
+    assert [x.business_name for x in CsvSource(text=CSV).fetch(SearchQuery(city="Austin")).leads] == ["Acme Dental"]
+
+
+def test_search_query_keeps_legacy_third_positional_max_results():
+    query = SearchQuery("dentist", "Lahore", 5)
+    assert query.max_results == 5 and query.keyword == "dentist" and query.location == "Lahore"
 
 
 def test_csv_source_errors_are_readable(tmp_path):

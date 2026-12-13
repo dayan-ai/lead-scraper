@@ -95,7 +95,10 @@ def test_dotenv_without_python_dotenv_is_skipped_with_a_warning(tmp_path, monkey
 
 def test_cli_runs_offline_on_the_sample(tmp_path, capsys):
     out, report = tmp_path / "leads.csv", tmp_path / "report.json"
-    code = main(["run", "--keyword", "dent", "--out", str(out), "--report", str(report)], settings=Settings())
+    code = main(
+        ["run", "--source", "sample", "--keyword", "dent", "--out", str(out), "--report", str(report)],
+        settings=Settings(),
+    )
     assert code == 0
     rows = list(csv.DictReader(out.open(encoding="utf-8")))
     assert rows and all("Dent" in r["category"] or "Orthodont" in r["category"] for r in rows)
@@ -106,8 +109,8 @@ def test_cli_runs_offline_on_the_sample(tmp_path, capsys):
 
 def test_cli_dedupes_against_a_previous_run(tmp_path):
     first, second = tmp_path / "first.csv", tmp_path / "second.csv"
-    assert main(["run", "--out", str(first)], settings=Settings()) == 0
-    assert main(["run", "--existing", str(first), "--out", str(second)], settings=Settings()) == 0
+    assert main(["run", "--source", "sample", "--out", str(first)], settings=Settings()) == 0
+    assert main(["run", "--source", "sample", "--existing", str(first), "--out", str(second)], settings=Settings()) == 0
     assert list(csv.DictReader(second.open(encoding="utf-8"))) == []
 
 
@@ -179,6 +182,34 @@ def test_cli_sheet_option_dedupes_against_and_appends_to_the_sheet(tmp_path, mon
     GoogleSheetSink(ws).append([Lead(business_name="Known", website="https://brightsmile-dental.example")])
     monkeypatch.setattr(GoogleSheetSink, "open", classmethod(lambda cls, path, name: cls(ws)))
     settings = Settings(google_sheet_name="Leads")
-    assert main(["run", "--sheet", "--max-results", "100", "--out", str(tmp_path / "o.csv")], settings=settings) == 0
+    assert (
+        main(
+            ["run", "--source", "sample", "--sheet", "--max-results", "100", "--out", str(tmp_path / "o.csv")],
+            settings=settings,
+        )
+        == 0
+    )
     assert "saved_to_sheet=18" in capsys.readouterr().out  # 19 new on the sample, 1 already in the sheet
     assert len(ws.values) == 1 + 1 + 18
+
+
+def test_cli_exports_full_lead_records_as_json(tmp_path):
+    output = tmp_path / "leads.json"
+    csv_output = tmp_path / "leads.csv"
+    code = main(
+        [
+            "run",
+            "--source",
+            "sample",
+            "--enricher",
+            "none",
+            "--json-out",
+            str(output),
+            "--out",
+            str(csv_output),
+        ],
+        settings=Settings(),
+    )
+    assert code == 0
+    rows = json.loads(output.read_text(encoding="utf-8"))
+    assert rows and rows[0]["business_name"]

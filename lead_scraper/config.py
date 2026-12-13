@@ -87,7 +87,7 @@ class Settings:
         """Safe-to-display status of every integration (never the secret values)."""
         if self.public_demo:
             return {
-                "Public demo mode": "on (synthetic sample, template drafts, nothing stored)",
+                "Public demo mode": "on (packaged OSM snapshot, optional synthetic sample, template drafts)",
                 "CSV upload": DEMO_DISABLED,
                 "Groq AI enrichment": DEMO_DISABLED,
                 "Google Sheets": DEMO_DISABLED,

@@ -29,17 +29,23 @@ def hermetic(tmp_path, monkeypatch):
     return tmp_path
 
 
-def run_clicked(at):
+def run_clicked(at, source=None):
+    if source is not None:
+        at.sidebar.radio[0].set_value(source)
     return next(b for b in at.sidebar.button if b.label == "Run pipeline").click().run()
 
 
 def test_dashboard_offers_only_permitted_sources_and_runs_on_the_sample(hermetic):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception
-    assert at.sidebar.radio[0].options == ["Synthetic sample (offline)", "Upload a CSV you are allowed to use"]
-    assert "no web scraper included" in at.markdown[0].value.casefold()
+    assert at.sidebar.radio[0].options == [
+        "OpenStreetMap Pakistan (offline dataset)",
+        "Import an authorized CSV",
+        "Synthetic sample (optional)",
+    ]
+    assert "no web scraping" in at.markdown[0].value.casefold()
 
-    at = run_clicked(at)
+    at = run_clicked(at, "sample")
     assert not at.exception
     metrics = {m.label: m.value for m in at.metric}
     assert metrics["Fetched"] == "22" and metrics["Rejected"] == "1" and metrics["Duplicates"] == "3"
@@ -53,7 +59,7 @@ def test_dashboard_warns_when_the_input_was_truncated(hermetic, monkeypatch):
     big = hermetic / "big.csv"
     big.write_text("business_name\n" + "\n".join(f"Shop {i}" for i in range(10_001)) + "\n", encoding="utf-8")
     monkeypatch.setattr("lead_scraper.sources.SAMPLE_PATH", big)
-    at = run_clicked(AppTest.from_file(APP, default_timeout=60).run())
+    at = run_clicked(AppTest.from_file(APP, default_timeout=60).run(), "sample")
     assert not at.exception
     assert any("only the first 10,000 were read" in w.value for w in at.warning)
 
@@ -86,7 +92,7 @@ def test_invalid_settings_are_shown_not_raised(hermetic, monkeypatch):
 
 
 # ── Public demo mode (LEAD_SCRAPER_PUBLIC_DEMO=1, e.g. on Streamlit Community Cloud) ──────────────
-DEMO_BANNER = "Public demo · synthetic data only · template drafts (no AI calls) · nothing is stored"
+DEMO_BANNER = "Public demo · packaged OpenStreetMap data · template drafts only · no external search calls"
 
 
 @pytest.fixture
@@ -100,11 +106,15 @@ def demo(hermetic, monkeypatch):
     return hermetic
 
 
-def test_public_demo_offers_only_the_sample_and_template_drafts(demo):
+def test_public_demo_offers_osm_and_optional_sample_with_template_drafts(demo):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception
     assert [i.value for i in at.info][0] == DEMO_BANNER
-    assert at.sidebar.radio[0].options == ["Synthetic sample (offline)"]
+    assert at.sidebar.radio[0].options == [
+        "OpenStreetMap Pakistan (offline dataset)",
+        "Synthetic sample (optional)",
+    ]
+    assert at.sidebar.radio[0].value == "osm"
     assert len(at.get("file_uploader")) == 0  # no upload widget at all: no visitor data is accepted
     assert at.sidebar.selectbox[0].options == ["Template drafts (no AI)"]  # no Groq although a key is set
     assert len(at.sidebar.checkbox) == 0  # no Google Sheets option although a sheet is configured
@@ -114,7 +124,22 @@ def test_public_demo_offers_only_the_sample_and_template_drafts(demo):
     assert status["Groq AI enrichment"] == status["Google Sheets"] == status["CSV upload"] == "disabled in the public demo"
 
 
-def test_public_demo_run_shows_metrics_and_builds_downloads_in_memory(demo, monkeypatch):
+def test_public_demo_searches_the_packaged_osm_database_without_synthetic_fallback(demo):
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    at.sidebar.text_input[0].set_value("amenity=restaurant")
+    at.sidebar.text_input[2].set_value("Lahore")
+    at = run_clicked(at)
+
+    assert not at.exception and not at.error
+    count = int({m.label: m.value for m in at.metric}["New leads"])
+    if count:
+        refs = at.dataframe[0].value["OpenStreetMap source"]
+        assert all(ref.startswith("https://www.openstreetmap.org/") for ref in refs)
+    else:
+        assert any("No source-backed businesses matched" in info.value for info in at.info)
+
+
+def test_public_demo_sample_export_stays_in_memory(demo, monkeypatch):
     import streamlit as st
 
     downloads = {}
@@ -127,7 +152,7 @@ def test_public_demo_run_shows_metrics_and_builds_downloads_in_memory(demo, monk
     monkeypatch.setattr(st, "download_button", spy)
     before = sorted(demo.rglob("*"))
 
-    at = run_clicked(AppTest.from_file(APP, default_timeout=60).run())
+    at = run_clicked(AppTest.from_file(APP, default_timeout=60).run(), "sample")
     assert not at.exception and not at.error
     metrics = {m.label: m.value for m in at.metric}
     assert metrics == {
@@ -138,8 +163,13 @@ def test_public_demo_run_shows_metrics_and_builds_downloads_in_memory(demo, monk
         "Drafted": "19",
         "Flagged for review": "0",
     }
-    assert [b.label for b in at.download_button] == ["Download CSV", "Download run report (JSON)"]
+    assert [b.label for b in at.download_button] == [
+        "Download CSV",
+        "Download leads (JSON)",
+        "Download run report (JSON)",
+    ]
     assert len(downloads["leads.csv"].splitlines()) == 1 + 19  # header + the new leads, built as a string
+    assert len(json.loads(downloads["leads.json"])) == 19
     assert json.loads(downloads["report.json"])["fetched"] == 22
     assert sorted(demo.rglob("*")) == before  # nothing was written to disk
 
@@ -150,13 +180,13 @@ def test_public_demo_caps_new_leads_even_for_a_larger_request(demo, monkeypatch)
     monkeypatch.setattr("lead_scraper.sources.SAMPLE_PATH", big)
     at = AppTest.from_file(APP, default_timeout=60).run()
     at.sidebar.slider[0].set_value(100)  # a crafted request above the demo cap (Streamlit and app.py both bound it)
-    at = run_clicked(at)
+    at = run_clicked(at, "sample")
     assert not at.exception
     assert {m.label: m.value for m in at.metric}["New leads"] == "25"
 
 
 def test_public_demo_makes_a_session_wait_between_runs(demo):
-    at = run_clicked(AppTest.from_file(APP, default_timeout=60).run())
+    at = run_clicked(AppTest.from_file(APP, default_timeout=60).run(), "sample")
     assert [s.label for s in at.status] == ["Run finished: 19 new lead(s)"]
     at = run_clicked(at)  # immediately again
     assert not at.exception
@@ -168,11 +198,14 @@ def test_public_demo_makes_a_session_wait_between_runs(demo):
 def test_public_demo_can_be_switched_on_by_a_streamlit_secret(hermetic):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert DEMO_BANNER not in [i.value for i in at.info]  # off by default
-    assert len(at.sidebar.radio[0].options) == 2 and at.sidebar.slider[0].max == 100
+    assert len(at.sidebar.radio[0].options) == 3 and at.sidebar.slider[0].max == 100
 
     at = AppTest.from_file(APP, default_timeout=60)
     at.secrets["LEAD_SCRAPER_PUBLIC_DEMO"] = "1"  # what Community Cloud's Secrets box provides
     at.run()
     assert not at.exception
     assert [i.value for i in at.info][0] == DEMO_BANNER
-    assert at.sidebar.radio[0].options == ["Synthetic sample (offline)"]
+    assert at.sidebar.radio[0].options == [
+        "OpenStreetMap Pakistan (offline dataset)",
+        "Synthetic sample (optional)",
+    ]

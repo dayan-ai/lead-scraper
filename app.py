@@ -1,10 +1,10 @@
-"""Streamlit dashboard for Lead Scraper -- an authorized-source lead pipeline (no web scraper included).
+"""Streamlit dashboard for Lead Scraper -- OpenStreetMap business discovery.
 
     streamlit run app.py
 
-Defaults to the bundled SYNTHETIC sample and offline template drafts, so it
-runs with no accounts and no API keys. AI drafts and Google Sheets appear only
-when configured in .env (see .env.example and docs/RESPONSIBLE_USE.md).
+Defaults to the packaged Pakistan OpenStreetMap snapshot and offline template
+drafts, so discovery needs no accounts, API keys, or live external requests.
+AI drafts and Google Sheets appear only when configured in .env.
 
 Runs are synchronous: the page waits while a run is in progress (with AI drafts,
 about two paced requests per lead). Progress is shown in a collapsible status
@@ -14,11 +14,9 @@ Only static markup is rendered as HTML; every value that comes from a data
 source or the user is shown through Streamlit's text widgets (escaped).
 
 Public demo mode (LEAD_SCRAPER_PUBLIC_DEMO=1 as an environment variable or a
-Streamlit secret; see docs/DEPLOY_STREAMLIT.md) is for a shared public
-instance: synthetic sample only (no upload), template drafts only, no Google
-Sheets, a smaller run size and a per-session pause between runs. Results stay
-in the browser session and downloads are built in memory. These limits are
-applied here and in lead_scraper.config, not only by hiding widgets.
+Streamlit secret) searches the packaged, read-only OSM snapshot or optional
+synthetic sample. It uses template drafts only, no uploads or Google Sheets,
+a smaller run size and a per-session pause between runs.
 """
 
 from __future__ import annotations
@@ -36,12 +34,13 @@ from lead_scraper.config import PUBLIC_DEMO_ENV, Settings, SettingsError, is_ena
 from lead_scraper.dedupe import keys_for_existing
 from lead_scraper.enrichment import Enricher, GroqEnricher, TemplateEnricher
 from lead_scraper.models import Lead
+from lead_scraper.osm_data import OsmDatabaseSource, database_summary
 from lead_scraper.pipeline import PipelineReport, run_pipeline
-from lead_scraper.sinks import GoogleSheetSink, SinkError, leads_to_csv
-from lead_scraper.sources import MAX_CSV_ROWS, CsvSource, LeadSource, SampleSource, SearchQuery
+from lead_scraper.sinks import GoogleSheetSink, SinkError, leads_to_csv, leads_to_json
+from lead_scraper.sources import MAX_CSV_ROWS, CsvSource, LeadSource, SampleSource, SearchQuery, SourceError
 
 logger = logging.getLogger("lead_scraper.app")
-TITLE = "Lead Scraper — authorized-source lead pipeline"
+TITLE = "Lead Scraper — OpenStreetMap business discovery"
 RESULT_COLUMNS = {
     "business_name": "Business",
     "review_flags": "Review flags",
@@ -49,14 +48,19 @@ RESULT_COLUMNS = {
     "website": "Website",
     "phone": "Phone",
     "address": "Address",
+    "source_ref": "Source reference",
     "rating": "Rating",
     "icebreaker": "Opening line (draft)",
     "ai_use_case": "Automation idea (draft)",
     "status": "Status",
 }
-SOURCE_LABELS = {"sample": "Synthetic sample (offline)", "csv": "Upload a CSV you are allowed to use"}
+SOURCE_LABELS = {
+    "osm": "OpenStreetMap Pakistan (offline dataset)",
+    "csv": "Import an authorized CSV",
+    "sample": "Synthetic sample (optional)",
+}
 ENRICHER_LABELS = {"template": "Template drafts (no AI)", "groq": "AI drafts via Groq", "none": "No drafts"}
-DEMO_BANNER = "Public demo · synthetic data only · template drafts (no AI calls) · nothing is stored"
+DEMO_BANNER = "Public demo · packaged OpenStreetMap data · template drafts only · no external search calls"
 
 st.set_page_config(page_title=TITLE, page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
 
@@ -77,9 +81,9 @@ st.markdown(
   #MainMenu, footer { visibility: hidden; }
 </style>
 <div class="banner">
-  <h1>⚡ Lead Scraper — authorized-source lead pipeline</h1>
-  <p>No web scraper included. Sources you may use → validate → de-duplicate → optional outreach drafts → CSV /
-     Google Sheets. Drafts are for a person to review; nothing here sends messages.</p>
+  <h1>⚡ Lead Scraper — OpenStreetMap business discovery</h1>
+  <p>Search a local OSM snapshot → validate → de-duplicate → optional outreach drafts → CSV / JSON.
+     No web scraping or live third-party search calls.</p>
 </div>
 """,
     unsafe_allow_html=True,
@@ -106,11 +110,18 @@ if DEMO:
 # ── Sidebar ─────────────────────────────────────────────────────────────
 with st.sidebar:
     st.header("Run")
-    source_options = ["sample"] if DEMO else list(SOURCE_LABELS)
+    source_options = ["osm", "sample"] if DEMO else list(SOURCE_LABELS)
     source_key = str(st.radio("Source", source_options, format_func=lambda key: SOURCE_LABELS[key]))
     upload = st.file_uploader("CSV file", type=["csv"]) if source_key == "csv" and not DEMO else None
+    category = st.text_input("Category", placeholder="e.g. amenity=restaurant, dentist")
     keyword = st.text_input("Business type / keyword", placeholder="e.g. dentist, restaurant")
-    location = st.text_input("Location contains", placeholder="e.g. Austin")
+    city = st.text_input("City", placeholder="e.g. Lahore")
+    country = st.text_input(
+        "Country",
+        value="Pakistan" if source_key == "osm" else "",
+        key=f"country_{source_key}",
+        placeholder="e.g. Pakistan",
+    )
     cap = settings.max_results_cap
     max_results = st.slider("Max new leads", 5, cap, min(25, cap), 5, help="Counted after duplicates are removed.")
     enricher_options = ["template"] if DEMO else list(ENRICHER_LABELS)
@@ -128,14 +139,16 @@ with st.sidebar:
     else:
         use_sheet = st.checkbox("Skip leads already in my Google Sheet and append new ones", disabled=not settings.sheets_ready)
     run_clicked = st.button("Run pipeline", type="primary", width="stretch")
-    st.caption(f"v{__version__} · synthetic demo data · runs are synchronous · see docs/RESPONSIBLE_USE.md")
+    st.caption(f"v{__version__} · local OSM snapshot · no live search calls · see docs/RESPONSIBLE_USE.md")
 
 
 def build_source() -> LeadSource:
+    if source_key == "osm":
+        return OsmDatabaseSource()
     if source_key == "sample":
         return SampleSource()
     if DEMO:  # the demo accepts no visitor data, whatever the request says
-        raise ValueError("The public demo runs on the synthetic sample only.")
+        raise ValueError("CSV import is disabled in the public demo.")
     if upload is None:
         raise ValueError("Choose a CSV file first.")
     return CsvSource(text=upload.getvalue(), label=upload.name)
@@ -184,7 +197,13 @@ def run() -> PipelineReport | None:
             log.code("\n".join(lines[-12:]), language=None)  # plain text, never HTML
 
         try:
-            query = SearchQuery(keyword=keyword, location=location, max_results=min(max_results, settings.max_results_cap))
+            query = SearchQuery(
+                keyword=keyword,
+                category=category,
+                city=city,
+                country=country,
+                max_results=min(max_results, settings.max_results_cap),
+            )
             source, enricher = build_source(), build_enricher()
             sink: GoogleSheetSink | None = None
             existing: list[Lead] = []
@@ -216,7 +235,10 @@ def show_report(report: PipelineReport) -> None:
     for col, (label, value) in zip(st.columns(len(figures)), figures, strict=True):
         col.metric(label, value)
     if report.input_truncated:
-        st.warning(f"The input has more than {MAX_CSV_ROWS:,} data rows; only the first {MAX_CSV_ROWS:,} were read.")
+        if report.source in {"csv", "sample (synthetic)"}:
+            st.warning(f"The input has more than {MAX_CSV_ROWS:,} data rows; only the first {MAX_CSV_ROWS:,} were read.")
+        else:
+            st.warning("The source result limit was reached; narrow the city, category, or keyword.")
     for error in report.errors:
         st.error(error)
     for note in report.notes:
@@ -224,13 +246,28 @@ def show_report(report: PipelineReport) -> None:
     if report.leads:
         if report.review_flagged:
             st.warning("Some drafts contain content not found in the listing (see **Review flags**). Check them before use.")
-        frame = pd.DataFrame([lead.to_row() for lead in report.leads])[list(RESULT_COLUMNS)].rename(columns=RESULT_COLUMNS)
+        columns = dict(RESULT_COLUMNS)
+        is_osm = report.source.startswith("OpenStreetMap")
+        if is_osm:
+            columns["source_ref"] = "OpenStreetMap source"
+        frame = pd.DataFrame([lead.to_row() for lead in report.leads])[list(columns)].rename(columns=columns)
         frame["Review flags"] = frame["Review flags"].map(lambda flags: f"⚠ {flags}" if flags else "")
-        st.dataframe(frame, width="stretch", hide_index=True, column_config={"Website": st.column_config.LinkColumn("Website")})
+        column_config = {"Website": st.column_config.LinkColumn("Website")}
+        if is_osm:
+            column_config["OpenStreetMap source"] = st.column_config.LinkColumn("OpenStreetMap source")
+        st.dataframe(
+            frame,
+            width="stretch",
+            hide_index=True,
+            column_config=column_config,
+        )
         st.download_button("Download CSV", leads_to_csv(report.leads), "leads.csv", "text/csv")
+        st.download_button("Download leads (JSON)", leads_to_json(report.leads), "leads.json", "application/json")
         st.download_button(
             "Download run report (JSON)", json.dumps(report.summary(), indent=2, default=str), "report.json", "application/json"
         )
+    elif report.ok and report.fetched == 0:
+        st.info("No source-backed businesses matched this search. No synthetic results are substituted.")
     with st.expander(f"Rejected records ({len(report.rejected)})"):
         st.dataframe(pd.DataFrame(report.rejected), width="stretch", hide_index=True)
     with st.expander(f"Duplicates skipped ({len(report.duplicates)})"):
@@ -259,7 +296,7 @@ with tab_run:
         st.session_state["last_run_finished"] = time.monotonic()
     current: PipelineReport | None = st.session_state.get("report")
     if current is None:
-        st.info("Choose a source in the sidebar and click **Run pipeline**. The synthetic sample needs no setup.")
+        st.info("Choose OpenStreetMap Pakistan and enter a city, category, or keyword to search real listings.")
     else:
         show_report(current)
 
@@ -280,11 +317,36 @@ if not DEMO:
 with tab_settings:
     st.subheader("Integrations")
     st.table(pd.DataFrame(settings.describe().items(), columns=["Integration", "Status"]))
+    try:
+        osm_metadata = database_summary()
+        st.subheader("OpenStreetMap dataset")
+        st.caption(
+            f"Coverage: {osm_metadata.get('coverage', 'unknown')} · built: {osm_metadata.get('built_at', 'unknown')} · "
+            f"latest included OSM object timestamp: {osm_metadata.get('latest_object_timestamp', 'unknown')}"
+        )
+        st.caption(
+            f"{osm_metadata.get('business_records', '0')} business records · "
+            f"{osm_metadata.get('records_with_city', '0')} have city assignment · "
+            f"{osm_metadata.get('records_with_website', '0')} have a website · "
+            f"{osm_metadata.get('records_with_phone', '0')} have a business phone · "
+            f"{int(osm_metadata.get('database_size_bytes', '0')) / (1024 * 1024):.1f} MiB database."
+        )
+        st.caption(
+            "Coverage reflects mapped OpenStreetMap objects and tags; sparse city/address/contact data may produce "
+            "fewer results. Blank fields mean the source did not provide that value."
+        )
+        st.markdown(
+            "© OpenStreetMap contributors · Database available under the "
+            "[ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) · "
+            "[Attribution and data terms](https://www.openstreetmap.org/copyright)."
+        )
+    except SourceError as exc:
+        st.error(str(exc))
     if DEMO:
         st.markdown(
-            "- **Public demo:** the bundled synthetic sample only, template drafts only (no AI calls), "
-            "no uploads and no Google Sheets. Results live only in this browser session; the downloads are "
-            "generated in memory and nothing is stored on the server.\n"
+            "- **Public demo:** packaged OpenStreetMap data or the optional synthetic sample; template drafts only "
+            "(no AI calls), no uploads and no Google Sheets. Search uses the read-only local database with no external "
+            "requests. Results live only in this browser session; downloads are generated in memory.\n"
             f"- Limits: up to {settings.max_results_cap} new leads per run and one run every "
             f"{settings.run_cooldown_seconds:g} s per session.\n"
             "- To import your own authorized CSV or use AI drafts or Google Sheets, run the app locally (see the README)."
@@ -296,5 +358,6 @@ with tab_settings:
         "- Drafts are labelled as drafts. Figures, links, contact details and claims that are not in the "
         "listing are flagged in **Review flags**.\n"
         "- Runs are synchronous; with AI drafts each lead takes two paced requests.\n"
+        "- OSM business data and the derived search database are ODbL; application code remains MIT.\n"
         "- Read **docs/RESPONSIBLE_USE.md** before adding any data source."
     )

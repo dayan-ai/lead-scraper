@@ -2,7 +2,8 @@
 
   CsvSource                a CSV you are entitled to use (your CRM export, a list you
                            licensed, a directory whose terms allow this use)
-  SampleSource             the bundled SYNTHETIC dataset (fictional businesses) -- the default
+  SampleSource             the bundled SYNTHETIC dataset (fictional businesses) -- optional
+  OsmDatabaseSource        a locally built, ODbL OpenStreetMap business database
 
 Every source returns validated, business-level Leads plus a list of rejected
 records with the reason, so bad input is reported instead of silently dropped.
@@ -154,6 +155,9 @@ class SearchQuery:
     keyword: str = ""
     location: str = ""
     max_results: int = 20
+    category: str = ""
+    city: str = ""
+    country: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.max_results, int) or not 1 <= self.max_results <= MAX_QUERY_RESULTS:
@@ -181,10 +185,18 @@ class LeadSource(Protocol):
 
 
 def _matches(lead: Lead, query: SearchQuery) -> bool:
-    kw, loc = query.keyword.casefold().strip(), query.location.casefold().strip()
-    if kw and kw not in f"{lead.category} {lead.business_name}".casefold():
+    kw = query.keyword.casefold().strip()
+    category = query.category.casefold().strip()
+    if kw and kw not in f"{lead.category} {lead.business_name} {lead.address}".casefold():
         return False
-    return not loc or loc in lead.address.casefold()
+    if category and category not in lead.category.casefold():
+        return False
+    address = lead.address.casefold()
+    return (
+        (not query.location or query.location.casefold().strip() in address)
+        and (not query.city or query.city.casefold().strip() in address)
+        and (not query.country or query.country.casefold().strip() in address)
+    )
 
 
 class CsvSource:

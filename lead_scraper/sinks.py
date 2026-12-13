@@ -73,6 +73,11 @@ def leads_to_csv(leads: Iterable[Lead]) -> str:
     return buffer.getvalue()
 
 
+def leads_to_json(leads: Iterable[Lead]) -> str:
+    """Serialize full lead records as JSON; unlike spreadsheet exports, values stay unchanged."""
+    return json.dumps([lead.to_row() for lead in leads], indent=2, ensure_ascii=False, default=str) + "\n"
+
+
 def write_csv(leads: Iterable[Lead], path: str | Path) -> int:
     rows = list(leads)
     Path(path).write_text(leads_to_csv(rows), encoding="utf-8", newline="")
