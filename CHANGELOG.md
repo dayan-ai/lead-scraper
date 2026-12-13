@@ -29,6 +29,10 @@ A hardening pass after an independent quality audit. Finding IDs refer to that a
 - `plotly` is no longer a dependency (the dashboard uses `st.bar_chart`).
 
 ### Added
+- Dashboard public demo mode for Streamlit Community Cloud (`LEAD_SCRAPER_PUBLIC_DEMO=1`, as an
+  environment variable or a Streamlit secret): synthetic sample only (no upload), template drafts
+  only, no Google Sheets, at most 25 new leads per run and a 5 s pause between runs per session;
+  integration variables are ignored. Off by default. Deployment guide: `docs/DEPLOY_STREAMLIT.md`.
 - Draft grounding checks (`grounding.py`): figures, links, e-mail addresses, phone numbers and
   claims not in the lead's record, and truncation; a `review_flags` field and report counts (LS-M5).
 - Offline evaluation of the grounding checker on 66 labelled synthetic drafts (`evals/`).

@@ -8,6 +8,10 @@ entitled to use, or your own `LeadSource`), validates and de-duplicates them, op
 outreach notes (template or AI) for a person to review, and exports CSV, JSON or Google Sheets.
 It runs offline on the synthetic dataset with no accounts, no API keys and no cost.
 
+**Hosted demo:** a public demo on Streamlit Community Cloud (synthetic data only, template drafts,
+nothing stored) is being prepared; the link will be added here after deployment. Deployment steps
+and the demo's limits: [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
+
 ![Results on the synthetic sample](docs/screenshots/01-results.jpg)
 
 ## What it does
@@ -122,9 +126,12 @@ the process environment. Invalid numbers stop the run with a message naming the 
 | `SENDER_COMPANY` | `our team` | — | Named in the drafting prompt only |
 | `GOOGLE_SHEETS_CREDENTIALS_PATH` | `credentials/service_account.json` | — | Service-account key file (gitignored folder) |
 | `GOOGLE_SHEET_NAME` | — | — | Sheet to append to (`--sheet`, dashboard checkbox) |
+| `LEAD_SCRAPER_PUBLIC_DEMO` | off | `1`/`true`/`yes`/`on` | Dashboard public demo mode: synthetic sample only, template drafts only, no Sheets, 25 leads per run, 5 s between runs; every other variable is ignored. Also read from Streamlit secrets ([deploy guide](docs/DEPLOY_STREAMLIT.md)) |
 
 The dashboard's `.streamlit/config.toml` binds to `localhost`, turns off usage statistics, hides
-tracebacks in the browser (`showErrorDetails = "none"`) and caps uploads at 5 MB.
+tracebacks in the browser (`showErrorDetails = "none"`) and caps uploads at 5 MB. Streamlit
+Community Cloud overrides some of these (it turns usage statistics on); see
+[`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
 
 ## Testing
 

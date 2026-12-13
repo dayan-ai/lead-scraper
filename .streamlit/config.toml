@@ -1,5 +1,10 @@
 # Local-only by default: the dashboard is not reachable from other machines,
 # and Streamlit's anonymous usage statistics are off.
+#
+# Streamlit Community Cloud (public demo, see docs/DEPLOY_STREAMLIT.md): its manager health-checks
+# the app at localhost:8501 inside the container, so keep the default port (do not set server.port).
+# Cloud overrides gatherUsageStats (on), showErrorDetails, fastReruns, runOnSave and XSRF protection
+# whatever this file says; locally the values below apply.
 [server]
 address = "localhost"
 headless = true
