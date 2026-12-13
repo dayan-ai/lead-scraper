@@ -158,6 +158,7 @@ class SearchQuery:
     category: str = ""
     city: str = ""
     country: str = ""
+    require_business_contact: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.max_results, int) or not 1 <= self.max_results <= MAX_QUERY_RESULTS:
@@ -185,6 +186,8 @@ class LeadSource(Protocol):
 
 
 def _matches(lead: Lead, query: SearchQuery) -> bool:
+    if query.require_business_contact and not (lead.phone or lead.website):
+        return False
     kw = query.keyword.casefold().strip()
     category = query.category.casefold().strip()
     if kw and kw not in f"{lead.category} {lead.business_name} {lead.address}".casefold():

@@ -13,9 +13,12 @@ from .sources import SearchQuery, SourceError, SourceResult
 
 DEFAULT_DATABASE = Path(__file__).parent / "data" / "osm_pakistan.sqlite"
 OSM_ATTRIBUTION_URL = "https://www.openstreetmap.org/copyright"
+OSM_SOURCE_NAME = "OpenStreetMap (Pakistan, ODbL)"
+QUESTIONABLE_NAME_FLAG = "questionable name (coordinates only)"
 MAX_DATABASE_RESULTS = 10_000
 MAX_SEARCH_TERM_LENGTH = 200
 _WORD = re.compile(r"[^\w]+", re.UNICODE)
+_COORDINATE_NAME = re.compile(r"^\s*\(?\s*([+-]?\d{1,2}\.\d+)\s*[,;\s]\s*([+-]?\d{1,3}\.\d+)\s*\)?\s*$")
 DATABASE_SCHEMA = """
 CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE businesses (
@@ -47,6 +50,15 @@ def normalize_search_term(value: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
+def is_coordinate_only_name(value: str) -> bool:
+    """Identify names that contain only a plausible latitude/longitude pair."""
+    match = _COORDINATE_NAME.fullmatch(value)
+    if match is None:
+        return False
+    latitude, longitude = (float(part) for part in match.groups())
+    return abs(latitude) <= 90 and abs(longitude) <= 180
+
+
 def _fts_query(value: str) -> str:
     terms = [term for term in _WORD.split(normalize_search_term(value)) if term]
     return " AND ".join(f'(name : "{term}"* OR category : "{term}"*)' for term in terms)
@@ -59,7 +71,7 @@ def _database_uri(path: Path) -> str:
 class OsmDatabaseSource:
     """Search the packaged SQLite snapshot; no network access occurs during a search."""
 
-    name = "OpenStreetMap (Pakistan, ODbL)"
+    name = OSM_SOURCE_NAME
 
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else DEFAULT_DATABASE
@@ -120,7 +132,8 @@ class OsmDatabaseSource:
                     "(? IS NULL OR b.country_key = ?) AND "
                     "(? IS NULL OR b.city_key = ? OR b.country_key = ?) AND "
                     "(? IS NULL OR instr(b.category_key, ?) > 0) AND "
-                    "(? IS NULL OR b.id IN (SELECT rowid FROM business_fts WHERE business_fts MATCH ?)) "
+                    "(? IS NULL OR b.id IN (SELECT rowid FROM business_fts WHERE business_fts MATCH ?)) AND "
+                    "(? = 0 OR b.phone != '' OR b.website != '') "
                     "ORDER BY b.name COLLATE NOCASE, b.osm_type, b.osm_id LIMIT ?",
                     (
                         city_filter,
@@ -138,6 +151,7 @@ class OsmDatabaseSource:
                         category_filter,
                         keyword_query or None,
                         keyword_query or None,
+                        int(query.require_business_contact),
                         MAX_DATABASE_RESULTS + 1,
                     ),
                 ).fetchall()

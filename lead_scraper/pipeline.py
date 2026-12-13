@@ -23,6 +23,7 @@ from typing import Any, Protocol
 from .dedupe import KnownKeys, dedupe
 from .enrichment import Enricher
 from .models import STATUS_ENRICHED, STATUS_ENRICHMENT_FAILED, STATUS_NEW, Lead, LeadValidationError, validate_lead
+from .osm_data import OSM_SOURCE_NAME, QUESTIONABLE_NAME_FLAG, is_coordinate_only_name
 from .sinks import SinkError
 from .sources import LeadSource, SearchQuery, SourceError
 
@@ -156,13 +157,23 @@ def run_pipeline(
     unique = list(deduped.unique)
     report.over_limit = max(0, len(unique) - query.max_results)
     if report.over_limit:
-        report.notes.append(f"{report.over_limit} more new lead(s) matched; raise max results to include them")
+        report.notes.append(f"{report.over_limit} more new lead(s) matched beyond the requested limit")
     say(f"{len(unique)} new, {len(report.duplicates)} duplicate(s) skipped.")
 
     collected_at = clock()
     leads = [replace(lead, collected_at=collected_at) for lead in unique[: query.max_results]]
     if enricher and leads:
         leads = _enrich(leads, enricher, report, say)
+    if source.name == OSM_SOURCE_NAME:
+        leads = [
+            replace(
+                lead,
+                review_flags="; ".join(filter(None, (lead.review_flags, QUESTIONABLE_NAME_FLAG))),
+            )
+            if is_coordinate_only_name(lead.business_name)
+            else lead
+            for lead in leads
+        ]
     if sink and leads:
         _save(leads, sink, report, say)
     report.leads = leads
