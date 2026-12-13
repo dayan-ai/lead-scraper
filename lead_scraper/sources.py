@@ -186,6 +186,8 @@ class LeadSource(Protocol):
 
 
 def _matches(lead: Lead, query: SearchQuery) -> bool:
+    if query.require_business_contact and not (lead.phone or lead.website):
+        return False
     kw = query.keyword.casefold().strip()
     category = query.category.casefold().strip()
     if kw and kw not in f"{lead.category} {lead.business_name} {lead.address}".casefold():

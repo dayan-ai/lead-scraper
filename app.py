@@ -16,16 +16,17 @@ source or the user is shown through Streamlit's text widgets (escaped).
 Public demo mode (LEAD_SCRAPER_PUBLIC_DEMO=1 as an environment variable or a
 Streamlit secret) searches the packaged, read-only OSM snapshot or optional
 synthetic sample. It uses template drafts only, no uploads or Google Sheets,
-a smaller run size and a per-session pause between runs.
+up to 500 OSM results per search (25 per page), a 25-lead sample cap and a
+per-session pause between searches.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
 import time
-from dataclasses import replace
 
 import pandas as pd
 import streamlit as st
@@ -211,6 +212,10 @@ def cooldown_left() -> float:
 
 def current_query_signature() -> tuple[object, ...]:
     is_paginated_demo_search = DEMO and source_key == "osm"
+    csv_identity = None
+    if source_key == "csv" and upload is not None:
+        contents = upload.getvalue()
+        csv_identity = (upload.name, len(contents), hashlib.sha256(contents).hexdigest())
     return (
         source_key,
         keyword.strip(),
@@ -219,14 +224,24 @@ def current_query_signature() -> tuple[object, ...]:
         country.strip(),
         require_business_contact,
         DEMO_SEARCH_RESULT_CAP if is_paginated_demo_search else max_results,
+        csv_identity,
+        use_sheet,
     )
 
 
-def describe_query(report: PipelineReport) -> str:
+def query_source_description() -> str:
+    description = SOURCE_LABELS[source_key]
+    if source_key == "csv" and upload is not None:
+        description += f" ({upload.name})"
+    if not DEMO:
+        description += f"; Google Sheet duplicate-skip={'on' if use_sheet else 'off'}"
+    return description
+
+
+def describe_query(report: PipelineReport, source_description: str) -> str:
     query = report.query
-    source_label = SOURCE_LABELS.get(st.session_state.get("last_source_key", ""), report.source)
     parts = [
-        f"source={source_label}",
+        f"source={source_description}",
         f"city={query.get('city') or 'any'}",
         f"country={query.get('country') or 'any'}",
         f"category={query.get('category') or 'any'}",
@@ -271,21 +286,6 @@ def run() -> PipelineReport | None:
         report = run_pipeline(
             source, query, enricher=enricher, existing_keys=keys_for_existing(existing), sink=sink, on_progress=progress
         )
-        if source_key == "osm":
-            report.leads = [
-                replace(
-                    lead,
-                    review_flags="; ".join(
-                        flag
-                        for flag in (
-                            lead.review_flags,
-                            "questionable name (coordinates only)" if is_coordinate_only_name(lead.business_name) else "",
-                        )
-                        if flag
-                    ),
-                )
-                for lead in report.leads
-            ]
         label = f"Run finished: {len(report.leads)} new lead(s)" + ("" if report.ok else " with errors")
         status.update(label=label, state="complete" if report.ok else "error", expanded=False)
     return report
@@ -367,21 +367,21 @@ def show_report(report: PipelineReport, page_size: int) -> None:
             hide_index=True,
             column_config=column_config,
         )
-        st.caption(f"Downloads include all {len(report.leads):,} results from the last completed search.")
+        st.caption(f"Downloads include all {len(report.leads):,} results from the last successful search.")
         st.download_button(
-            f"Download all {len(report.leads):,} results from last completed search (CSV)",
+            f"Download all {len(report.leads):,} results from last successful search (CSV)",
             leads_to_csv(report.leads),
             "leads.csv",
             "text/csv",
         )
         st.download_button(
-            f"Download all {len(report.leads):,} results from last completed search (JSON)",
+            f"Download all {len(report.leads):,} results from last successful search (JSON)",
             leads_to_json(report.leads),
             "leads.json",
             "application/json",
         )
         st.download_button(
-            "Download last completed run report (JSON)",
+            "Download last successful run report (JSON)",
             json.dumps(report.summary(), indent=2, default=str),
             "report.json",
             "application/json",
@@ -414,28 +414,42 @@ with tab_run:
     if run_clicked and (wait := cooldown_left()) > 0:
         st.warning(
             f"Search blocked by the public-demo cooldown; please wait {math.ceil(wait)} s. "
-            "The last completed search remains displayed."
+            "The last successful results, if any, remain displayed."
         )
     elif run_clicked:
+        st.session_state["last_failed_report"] = None
         completed = run()
         if completed is not None:
-            st.session_state["report"] = completed
             st.session_state["last_run_finished"] = time.monotonic()
-            st.session_state["last_query_signature"] = current_query_signature()
-            st.session_state["last_source_key"] = source_key
-            st.session_state["last_page_size"] = max_results
-            st.session_state["result_page"] = 0
+            if completed.ok:
+                st.session_state["report"] = completed
+                st.session_state["last_query_signature"] = current_query_signature()
+                st.session_state["last_source_description"] = query_source_description()
+                st.session_state["result_page"] = 0
+            else:
+                st.session_state["last_failed_report"] = completed
+                st.session_state["last_failed_source_description"] = query_source_description()
+    failed: PipelineReport | None = st.session_state.get("last_failed_report")
+    if failed is not None:
+        failed_source = st.session_state.get("last_failed_source_description", failed.source)
+        st.error(f"Latest attempt failed for query: {describe_query(failed, failed_source)}")
+        for error in failed.errors:
+            st.error(error)
+        if st.session_state.get("report") is not None:
+            st.info("The previous successful results and downloads are retained below.")
     current: PipelineReport | None = st.session_state.get("report")
     if current is None:
-        st.info("Choose OpenStreetMap Pakistan and enter a city, category, or keyword to search real listings.")
+        if failed is None:
+            st.info("Choose OpenStreetMap Pakistan and enter a city, category, or keyword to search real listings.")
     else:
-        st.caption(f"Last completed query: {describe_query(current)}")
+        success_source = st.session_state.get("last_source_description", current.source)
+        st.caption(f"Last successful query (results and downloads below): {describe_query(current, success_source)}")
         if st.session_state.get("last_query_signature") != current_query_signature():
             st.warning(
                 "Filters changed since this search. The displayed results and downloads still belong to the "
-                "last completed query shown above."
+                "last successful query shown above."
             )
-        show_report(current, st.session_state.get("last_page_size", max_results))
+        show_report(current, max_results)
 
 if not DEMO:
     with tabs[1]:

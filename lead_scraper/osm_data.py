@@ -13,6 +13,8 @@ from .sources import SearchQuery, SourceError, SourceResult
 
 DEFAULT_DATABASE = Path(__file__).parent / "data" / "osm_pakistan.sqlite"
 OSM_ATTRIBUTION_URL = "https://www.openstreetmap.org/copyright"
+OSM_SOURCE_NAME = "OpenStreetMap (Pakistan, ODbL)"
+QUESTIONABLE_NAME_FLAG = "questionable name (coordinates only)"
 MAX_DATABASE_RESULTS = 10_000
 MAX_SEARCH_TERM_LENGTH = 200
 _WORD = re.compile(r"[^\w]+", re.UNICODE)
@@ -69,7 +71,7 @@ def _database_uri(path: Path) -> str:
 class OsmDatabaseSource:
     """Search the packaged SQLite snapshot; no network access occurs during a search."""
 
-    name = "OpenStreetMap (Pakistan, ODbL)"
+    name = OSM_SOURCE_NAME
 
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path is not None else DEFAULT_DATABASE
