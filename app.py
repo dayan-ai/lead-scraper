@@ -367,6 +367,7 @@ def show_report(report: PipelineReport, page_size: int) -> None:
             hide_index=True,
             column_config=column_config,
         )
+        st.caption(f"Downloads include all {len(report.leads):,} results from the last completed search.")
         st.download_button(
             f"Download all {len(report.leads):,} results from last completed search (CSV)",
             leads_to_csv(report.leads),
