@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from lead_scraper.osm_data import DATABASE_SCHEMA, OsmDatabaseSource, available_categories
+from lead_scraper.osm_data import DATABASE_SCHEMA, OsmDatabaseSource, available_categories, is_coordinate_only_name
 from lead_scraper.sources import SearchQuery, SourceError
 
 
@@ -105,6 +105,66 @@ def test_keyword_search_uses_names_and_source_categories(osm_db):
 
     assert [lead.business_name for lead in result.leads] == ["Rawalpindi Software Systems"]
     assert result.leads[0].category == "office=it"
+
+
+def test_search_order_is_stable_for_paged_results(osm_db):
+    with sqlite3.connect(osm_db) as db:
+        db.executemany(
+            "INSERT INTO businesses (osm_type, osm_id, name, category, category_key, website, phone, address, "
+            "city, city_key, country, country_key, latitude, longitude, updated_at) VALUES "
+            "(?, ?, 'Lahore Dental Clinic', 'amenity=dentist', 'amenity=dentist', '', '', '', "
+            "'Lahore', 'lahore', 'Pakistan', 'pakistan', 31.49, 74.32, '')",
+            [("node", 505), ("node", 504)],
+        )
+
+    source = OsmDatabaseSource(osm_db)
+    query = SearchQuery(city="Lahore", country="Pakistan")
+    first = source.fetch(query).leads
+    second = source.fetch(query).leads
+
+    assert tuple(lead.source_ref for lead in first) == tuple(lead.source_ref for lead in second)
+    assert [lead.source_ref for lead in first[:3]] == [
+        "https://www.openstreetmap.org/node/504",
+        "https://www.openstreetmap.org/node/505",
+        "https://www.openstreetmap.org/way/202",
+    ]
+
+
+def test_contact_filter_keeps_businesses_with_either_phone_or_website(osm_db):
+    with sqlite3.connect(osm_db) as db:
+        db.execute(
+            "INSERT INTO businesses (osm_type, osm_id, name, category, category_key, website, phone, address, "
+            "city, city_key, country, country_key, latitude, longitude, updated_at) VALUES "
+            "('node', 404, 'Lahore Unknown Business', 'shop=general', 'shop=general', '', '', '', "
+            "'Lahore', 'lahore', 'Pakistan', 'pakistan', 31.52, 74.36, '')"
+        )
+        db.execute(
+            "INSERT INTO businesses (osm_type, osm_id, name, category, category_key, website, phone, address, "
+            "city, city_key, country, country_key, latitude, longitude, updated_at) VALUES "
+            "('way', 405, 'Lahore Website Only', 'shop=general', 'shop=general', 'https://website.example', '', '', "
+            "'Lahore', 'lahore', 'Pakistan', 'pakistan', 31.52, 74.36, '')"
+        )
+
+    result = OsmDatabaseSource(osm_db).fetch(SearchQuery(city="Lahore", country="Pakistan", require_business_contact=True))
+
+    assert [lead.business_name for lead in result.leads] == [
+        "Lahore Dental Clinic",
+        "Lahore Garden Restaurant",
+        "Lahore Website Only",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("31.5204, 74.3587", True),
+        ("-33.8688; 151.2093", True),
+        ("123.456, 74.3587", False),
+        ("Lahore Garden Restaurant", False),
+    ],
+)
+def test_coordinate_only_business_names_are_flagged(name, expected):
+    assert is_coordinate_only_name(name) is expected
 
 
 def test_keyword_search_does_not_match_words_found_only_in_an_address(osm_db):

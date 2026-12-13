@@ -4,7 +4,26 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (0.x: minor versions may change behaviour).
 
-## [Unreleased] — planned as 0.3.0
+## [Unreleased]
+
+### Added
+
+- Live OpenStreetMap business search anywhere in the world: Nominatim geocoding plus one Overpass query per run,
+  rate-limited, with fallback Overpass instances (`--source osm-live` in the CLI; a dashboard source next to the offline snapshot).
+- The public dashboard accepts an authorized CSV import, processed in memory and never stored.
+
+## [0.3.0] — 2026-12-13
+
+### Added (business discovery)
+
+- Real business discovery from a packaged, read-only OpenStreetMap snapshot of Pakistan (49,393 business
+  records from the Geofabrik Pakistan extract, built 2026-12-13; ODbL). Search by city, OSM category or keyword;
+  every lead links to its OSM object. Built reproducibly with `tools/build_osm_dataset.py`.
+- Paginated OSM results in the public dashboard, a contact filter (only businesses with a phone or website), and
+  full-result CSV/JSON downloads; `--json-out` in the CLI.
+- Parameterised SQLite search, bounded inputs, private-network website rejection and export-path collision checks.
+
+### Hardening
 
 A hardening pass after an independent quality audit. Finding IDs refer to that audit.
 

@@ -12,12 +12,13 @@ does not call public geocoding/Overpass services and never downloads or parses t
 | Source | Packaged OpenStreetMap Pakistan SQLite dataset or optional synthetic sample; there is no upload widget | Packaged OSM database, optional synthetic sample, or an authorized CSV |
 | Drafts | **Template drafts only** (no AI calls). Groq is hidden and refused even if a key is present on the host | Template, Groq or none |
 | Google Sheets | Hidden and refused (no tab, no checkbox, no sink) | Optional |
-| Run size | At most **25** new leads per run | Up to 100 |
-| Rate limit | One run every **5 s** per browser session | None |
+| Results | Up to **500** deduplicated OSM matches per search, shown in pages of at most **25**; synthetic sample remains capped at 25 leads per run | Up to 100 |
+| Rate limit | One search every **5 s** per browser session | None |
 | Storage | OSM snapshot is read-only. Results live only in the browser session; CSV and JSON downloads are built in memory | Same, plus optional Sheets export |
 
 Kept in the demo: genuine OSM records with source links, validation, normalisation,
-de-duplication, template drafts with grounding flags (**Review flags** column), run metrics,
+de-duplication, an optional phone-or-website filter, coordinate-only name warnings, template
+drafts with grounding flags (**Review / data flags** column), bounded result pagination, run metrics,
 rejected/duplicate views, CSV and JSON downloads, and dataset attribution/freshness/coverage.
 
 The limits are enforced on the server, in `app.py` and `lead_scraper/config.py`. They do not rely on
@@ -60,9 +61,9 @@ API keys.
      anyway, but they should never sit on a public instance.
 6. Click **Save**, then **Deploy**. The first build installs `requirements.txt` and takes a few
    minutes.
-7. Check the deployed app. The blue banner should read *"Public demo · packaged OpenStreetMap data ·
-   template drafts only · no external search calls"*. The sidebar should offer the OSM database and
-   optional synthetic sample, and the tabs should be **Results** and **Settings**. If the banner is
+7. Check the deployed app. The blue banner should read *"Public demo · OpenStreetMap live search or
+   packaged snapshot · template drafts only · no web scraping"*. The sidebar should offer live OSM search,
+   the OSM Pakistan snapshot, CSV import and the optional synthetic sample, and the tabs should be **Results** and **Settings**. If the banner is
    missing, the secret was not applied: fix it under the app's **Settings → Secrets** and reboot
    the app.
 

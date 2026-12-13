@@ -34,7 +34,7 @@ DEFAULT_GROQ_MAX_DRAFTS = 50  # leads drafted by AI per run (each lead costs two
 MAX_RESULTS_CAP = 100  # upper bound offered by the dashboard's results slider
 
 PUBLIC_DEMO_ENV = "LEAD_SCRAPER_PUBLIC_DEMO"
-DEMO_MAX_RESULTS = 25  # new leads per run in the public demo
+DEMO_MAX_RESULTS = 25  # per-page OSM control and total synthetic-sample cap in the public demo
 DEMO_RUN_COOLDOWN_SECONDS = 5.0  # pause between runs of one browser session in the public demo
 DEMO_DISABLED = "disabled in the public demo"
 _TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
@@ -67,7 +67,7 @@ class Settings:
 
     @property
     def max_results_cap(self) -> int:
-        """Most new leads one dashboard run may return."""
+        """Public OSM pages are capped at 25 within 500/search; sample runs cap at 25; local slider caps at 100."""
         return DEMO_MAX_RESULTS if self.public_demo else MAX_RESULTS_CAP
 
     @property

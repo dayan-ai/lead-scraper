@@ -1,6 +1,7 @@
 from lead_scraper.dedupe import keys_for_existing
 from lead_scraper.enrichment import TemplateEnricher
 from lead_scraper.models import STATUS_ENRICHMENT_FAILED, Lead
+from lead_scraper.osm_data import OSM_SOURCE_NAME, QUESTIONABLE_NAME_FLAG
 from lead_scraper.pipeline import run_pipeline
 from lead_scraper.sources import CsvSource, SampleSource, SearchQuery, SourceError, SourceResult
 
@@ -71,6 +72,26 @@ def test_save_failure_keeps_the_collected_leads():
     report = run_pipeline(CsvSource(text="business_name\nA\nB\n"), SearchQuery(), sink=ListSink(fail=True))
     assert report.errors == ["save: RuntimeError (details in the log)"]  # raw exception text stays in the log
     assert [lead.business_name for lead in report.leads] == ["A", "B"]
+
+
+def test_coordinate_only_osm_name_is_flagged_before_sink_persistence():
+    class CoordinateSource:
+        name = OSM_SOURCE_NAME
+
+        def fetch(self, query):
+            return SourceResult(leads=(Lead(business_name="31.5204, 74.3587"),))
+
+    sink = ListSink()
+    report = run_pipeline(
+        CoordinateSource(),
+        SearchQuery(),
+        enricher=TemplateEnricher(),
+        sink=sink,
+    )
+
+    assert report.ok
+    assert report.leads[0].review_flags == QUESTIONABLE_NAME_FLAG
+    assert sink.rows[0].review_flags == QUESTIONABLE_NAME_FLAG
 
 
 class FailingEnricher:

@@ -41,6 +41,19 @@ def test_csv_source_filters_by_keyword_and_location():
     assert [x.business_name for x in CsvSource(text=CSV).fetch(SearchQuery(city="Austin")).leads] == ["Acme Dental"]
 
 
+def test_contact_filter_applies_to_csv_and_sample_sources(tmp_path, monkeypatch):
+    text = "business_name,website,phone\nNo Contact,,\nPhone Only,,+92 300 1234567\nWebsite Only,https://website.example,\n"
+    query = SearchQuery(require_business_contact=True)
+    sample_path = tmp_path / "sample.csv"
+    sample_path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr("lead_scraper.sources.SAMPLE_PATH", sample_path)
+
+    csv_names = [lead.business_name for lead in CsvSource(text=text).fetch(query).leads]
+    sample_names = [lead.business_name for lead in SampleSource().fetch(query).leads]
+
+    assert csv_names == sample_names == ["Phone Only", "Website Only"]
+
+
 def test_search_query_keeps_legacy_third_positional_max_results():
     query = SearchQuery("dentist", "Lahore", 5)
     assert query.max_results == 5 and query.keyword == "dentist" and query.location == "Lahore"
