@@ -11,6 +11,7 @@ Leads are immutable; every pipeline step returns a new Lead
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields
@@ -29,6 +30,7 @@ STATUS_ENRICHMENT_FAILED = "Enrichment Failed"
 # bidirectional embedding/override/isolate controls, which can make text display misleadingly.
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _WHITESPACE = re.compile(r"\s+")
+_LOCAL_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home", ".home.arpa", ".intranet")
 
 
 class LeadValidationError(ValueError):
@@ -77,8 +79,19 @@ def _is_personal_profile(host: str, path: str) -> bool:
     return bare.endswith("facebook.com") and lowered.startswith("/profile.php")
 
 
+def _is_non_public_host(host: str) -> bool:
+    host = host.rstrip(".").lower()
+    if host == "localhost" or host.endswith(_LOCAL_HOST_SUFFIXES):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return not address.is_global
+
+
 def normalize_url(value: Any) -> str:
-    """An http(s) URL with a plausible host, or '' (javascript:, data:, etc. are dropped)."""
+    """A public http(s) URL, or '' for unsafe, malformed, or non-HTTP destinations."""
     text = clean_text(value)
     if not text:
         return ""
@@ -91,6 +104,8 @@ def normalize_url(value: Any) -> str:
         return ""
     host = (parts.hostname or "").lower()
     if parts.scheme.lower() not in ("http", "https") or "." not in host:
+        return ""
+    if _is_non_public_host(host):
         return ""
     if _is_personal_profile(host, parts.path or ""):
         return ""

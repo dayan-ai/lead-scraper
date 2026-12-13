@@ -2,15 +2,14 @@
 
 [![CI](https://github.com/dayan-ai/lead-scraper/actions/workflows/ci.yml/badge.svg)](https://github.com/dayan-ai/lead-scraper/actions/workflows/ci.yml)
 
-**No web scraper is included.** Despite the repository name, this is a lead *pipeline*: it takes
-business leads from sources you are allowed to use (a bundled synthetic dataset, a CSV you are
-entitled to use, or your own `LeadSource`), validates and de-duplicates them, optionally drafts
-outreach notes (template or AI) for a person to review, and exports CSV, JSON or Google Sheets.
-It runs offline on the synthetic dataset with no accounts, no API keys and no cost.
+**No web scraper or live third-party search API is included.** This is a lead pipeline backed by
+a locally built OpenStreetMap business snapshot for Pakistan, an optional synthetic sample, and
+authorized CSV imports. It validates and de-duplicates records, optionally drafts outreach notes
+for a person to review, and exports CSV and JSON. Search runs offline with no accounts or API keys.
 
-**Hosted demo:** a public demo on Streamlit Community Cloud (synthetic data only, template drafts,
-nothing stored) is being prepared; the link will be added here after deployment. Deployment steps
-and the demo's limits: [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
+**Hosted demo:** the app searches its packaged Pakistan OSM database without visitor uploads or
+live search calls. The existing deployment is not replaced until the database-backed build and
+hosted behavior are verified. See [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
 
 ![Results on the synthetic sample](docs/screenshots/01-results.jpg)
 
@@ -18,25 +17,27 @@ and the demo's limits: [`docs/DEPLOY_STREAMLIT.md`](docs/DEPLOY_STREAMLIT.md).
 
 | Step | Behaviour |
 |---|---|
-| Sources | Synthetic sample (default) · CSV you are entitled to use · your own `LeadSource` over data whose terms permit this use |
+| Sources | Packaged OpenStreetMap Pakistan database (default) · authorized CSV import (local mode) · optional synthetic sample · your own permitted `LeadSource` |
 | Validation | Every lead from every source is re-validated: business fields only, `http`/`https` URLs only, size caps, control and bidi characters stripped, ratings 0–5 and non-negative counts (otherwise blank); rows without a business name are rejected with the row and reason |
 | Privacy | The business name is read only from an explicit business-name header. Columns that usually hold personal data (`name`, first/last name, contact, job title, e-mail, personal phones, social profiles) are never read and are listed as ignored |
 | De-duplication | Registrable website domain, phone and name + street, within a batch and against an earlier run or your Sheet. Shared hosts (short links, social, marketplaces, site builders) are never an identity; domain, name and toll-free matches only merge when the addresses agree, so chain branches stay separate |
 | Limits | `max_results` counts new leads *after* de-duplication; CSV input is capped at 5 MB and 10,000 data rows, and a truncated input is reported |
 | Drafts | Template (no AI) or Groq. Listing text is passed as delimited data; every draft is checked for figures, links, e-mail addresses, phone numbers and claims that are not in the lead's record, and for truncation; flags go to a `review_flags` column. AI runs have a per-run budget and stop after 3 failed leads in a row |
 | Requests | AI calls are paced (`GROQ_MIN_INTERVAL_SECONDS`) with one bounded retry layer (SDK retries off) that honours `Retry-After`. Sheets reads are retried; an append is retried only after HTTP 429 |
-| Output | CSV and Sheets cells that could run as a formula are neutralised (`'` prefix); Sheets is written with `RAW`; a JSON run report (raw values, not for spreadsheets) |
+| Output | CSV/Sheets formula injection is neutralised; full lead records and a separate run summary are available as JSON |
+| OSM search | Indexed SQLite snapshot filtered by city boundary/address, OSM category, and keyword; every result links to its OSM object and the UI shows dataset freshness/coverage |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Sources
-        S1[SampleSource<br/>synthetic CSV]
+        S0[OsmDatabaseSource<br/>read-only ODbL SQLite]
+        S1[SampleSource<br/>optional synthetic CSV]
         S2[CsvSource<br/>your CSV]
         S3[Your LeadSource]
     end
-    S1 & S2 & S3 --> V[validate_lead<br/>models.py]
+    S0 & S1 & S2 & S3 --> V[validate_lead<br/>models.py]
     V --> D[dedupe<br/>dedupe.py + normalize.py]
     X[(Earlier run CSV<br/>or Google Sheet)] -.known keys.-> D
     D --> L[limit to max_results]
@@ -59,7 +60,7 @@ notes and per-step errors, so the CLI and the dashboard can show partial results
 ```bash
 python -m venv .venv && . .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt                    # or: pip install -e ".[dashboard,ai,sheets,dotenv,dev]"
-python -m lead_scraper run --out leads.csv --report report.json
+python -m lead_scraper run --city Lahore --category amenity=restaurant --out leads.csv --report report.json
 streamlit run app.py                                   # http://localhost:8501, bound to localhost only
 ```
 
@@ -69,16 +70,19 @@ The CLI with the sample and CSV sources and template drafts needs only the Pytho
 ### Demo commands
 
 ```bash
-python -m lead_scraper run --keyword dental --max-results 5            # 5 new dental leads, template drafts
+python -m lead_scraper run --city Lahore --category dentist --max-results 5
+python -m lead_scraper run --source sample --keyword dental --max-results 5
 python -m lead_scraper run --source csv --csv my_list.csv --existing leads.csv --out new.csv
+python tools/build_osm_dataset.py --input pakistan-latest.osm.pbf       # maintain the packaged OSM database
 python -m lead_scraper run --enricher groq -v                          # needs GROQ_API_KEY; -v shows retries
 python -m evals.grounding_eval                                         # offline guardrail evaluation
 python -m benchmarks.dedupe_benchmark                                  # de-duplication quality and speed
 ```
 
-`python -m lead_scraper run --help` lists every option: `--source sample|csv`, `--csv PATH`,
-`--keyword`, `--location`, `--max-results N` (1–1000, after de-duplication), `--enricher
-none|template|groq`, `--existing PATH`, `--out PATH`, `--report PATH`, `--sheet`, `-v`/`-q`.
+`python -m lead_scraper run --help` lists every option: `--source osm|sample|csv`, `--csv PATH`,
+`--keyword`, `--category`, `--city`, `--country`, `--location`, `--max-results N` (1–1000, after
+de-duplication), `--enricher none|template|groq`, `--existing PATH`, `--out PATH`, `--json-out PATH`,
+`--report PATH`, `--sheet`, `-v`/`-q`.
 Exit status: **0** success, **1** the run reported errors (for example a failed Sheets append; the
 CSV is still written), **2** bad arguments or configuration, checked before anything is fetched or
 written (including an `--out`/`--report` folder that does not exist or is not writable).
@@ -110,6 +114,37 @@ columns are not read either (they usually hold the person's profile and own numb
 business headers such as `website` and `business_phone`. LinkedIn member-profile URLs (`/in/`, `/pub/`)
 and Facebook `profile.php` links are never accepted as a business website from any source.
 
+## OpenStreetMap dataset
+
+The hosted app includes a compact SQLite database derived from Geofabrik's free Pakistan OSM
+regional extract. The database is built offline; the app never downloads or parses the regional
+PBF during a search. City boundaries are resolved from offline OSM administrative polygons.
+Missing names, addresses, websites and business phone numbers remain blank.
+
+Each OSM record includes a clickable node/way source link. The Settings tab reports dataset build
+time, latest included OSM object timestamp, coverage, available-contact counts and database size.
+OSM business data and the derived SQLite database are licensed under ODbL 1.0; application code
+remains MIT. See [`lead_scraper/data/OSM-DATA-LICENSE.md`](lead_scraper/data/OSM-DATA-LICENSE.md)
+and [OpenStreetMap attribution](https://www.openstreetmap.org/copyright).
+
+To rebuild from a fresh Geofabrik extract:
+
+```powershell
+curl.exe -L https://download.geofabrik.de/asia/pakistan-latest.osm.pbf -o .\pakistan-latest.osm.pbf
+$expected = (curl.exe -fsSL https://download.geofabrik.de/asia/pakistan-latest.osm.pbf.md5).Split()[0]
+$actual = (Get-FileHash .\pakistan-latest.osm.pbf -Algorithm MD5).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { throw "Geofabrik checksum mismatch" }
+python -m pip install -e ".[osm-build]"
+python tools/build_osm_dataset.py --input .\pakistan-latest.osm.pbf
+```
+
+The build requires `osmium` and `shapely` only for offline dataset generation; hosted searches
+use Python's standard-library SQLite reader. The commands verify the downloaded extract against
+Geofabrik's published MD5 sidecar before processing it. `latest` changes over time, so each refresh
+is a new snapshot; retain the exact PBF and its checksum outside the repository if you need to repeat
+that build. Keep the PBF out of the repository. Verify the generated database size and metadata
+before publishing a refreshed snapshot.
+
 ## Configuration
 
 All settings are optional and read from environment variables or a `.env` file (see
@@ -126,7 +161,7 @@ the process environment. Invalid numbers stop the run with a message naming the 
 | `SENDER_COMPANY` | `our team` | — | Named in the drafting prompt only |
 | `GOOGLE_SHEETS_CREDENTIALS_PATH` | `credentials/service_account.json` | — | Service-account key file (gitignored folder) |
 | `GOOGLE_SHEET_NAME` | — | — | Sheet to append to (`--sheet`, dashboard checkbox) |
-| `LEAD_SCRAPER_PUBLIC_DEMO` | off | `1`/`true`/`yes`/`on` | Dashboard public demo mode: synthetic sample only, template drafts only, no Sheets, 25 leads per run, 5 s between runs; every other variable is ignored. Also read from Streamlit secrets ([deploy guide](docs/DEPLOY_STREAMLIT.md)) |
+| `LEAD_SCRAPER_PUBLIC_DEMO` | off | `1`/`true`/`yes`/`on` | Dashboard public demo mode: packaged OSM or optional synthetic data, template drafts only, no uploads/Sheets, 25 leads per run, 5 s between runs. Also read from Streamlit secrets ([deploy guide](docs/DEPLOY_STREAMLIT.md)) |
 
 The dashboard's `.streamlit/config.toml` binds to `localhost`, turns off usage statistics, hides
 tracebacks in the browser (`showErrorDetails = "none"`) and caps uploads at 5 MB. Streamlit

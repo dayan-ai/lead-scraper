@@ -19,6 +19,7 @@ dashboard = ["streamlit>=1.49,<2", "pandas>=2.2.3,<4"]
 ai = ["groq>=0.13.1,<2"]
 sheets = ["gspread>=6.0,<7", "google-auth>=2.25,<3"]
 dotenv = ["python-dotenv>=1.0,<2"]
+osm-build = ["osmium>=4.0,<5", "shapely>=2.0,<3"]
 dev = ["pytest>=8,<10", "pytest-cov>=5,<8", "ruff==0.17.7", "mypy==2.4.1"]
 
 [project.scripts]
@@ -28,7 +29,7 @@ lead-scraper = "lead_scraper.cli:main"
 include = ["lead_scraper*"]
 
 [tool.setuptools.package-data]
-lead_scraper = ["data/*.csv"]
+lead_scraper = ["data/*.csv", "data/*.sqlite", "data/*.txt", "data/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -70,3 +71,4 @@ select = ["E", "F", "W", "B", "UP", "I", "BLE", "T20"]
 "lead_scraper/cli.py" = ["T201"]
 "evals/*.py" = ["T201"]
 "benchmarks/*.py" = ["T201"]
+"tools/*.py" = ["T201"]

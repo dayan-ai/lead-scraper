@@ -36,7 +36,7 @@ jobs:
       - run: mypy
       - run: pytest --cov=lead_scraper --cov-branch --cov-report=term-missing
       # Offline smoke runs (no keys, no network): the CLI and the grounding evaluation.
-      - run: python -m lead_scraper run --out "$RUNNER_TEMP/leads.csv" --report "$RUNNER_TEMP/report.json"
+      - run: python -m lead_scraper run --source sample --out "$RUNNER_TEMP/leads.csv" --report "$RUNNER_TEMP/report.json"
       - run: python -m evals.grounding_eval
 
   package:
@@ -50,7 +50,21 @@ jobs:
           python-version: "3.13"
       - run: pip wheel --no-deps -w "$RUNNER_TEMP/dist" .
       - run: pip install "$RUNNER_TEMP"/dist/*.whl
-      - run: cd "$RUNNER_TEMP" && lead-scraper run --out leads.csv
+      - run: cd "$RUNNER_TEMP" && lead-scraper run --city Lahore --country Pakistan --keyword software --max-results 3 --out leads.csv --json-out leads.json --report report.json --enricher none
+      - run: |
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import csv
+          import json
+          from pathlib import Path
+
+          rows = list(csv.DictReader(Path("leads.csv").open(encoding="utf-8")))
+          exported = json.loads(Path("leads.json").read_text(encoding="utf-8"))
+          assert rows and len(rows) == len(exported)
+          assert all(row["source_ref"].startswith("https://www.openstreetmap.org/") for row in rows)
+          assert all(row["source_ref"].startswith("https://www.openstreetmap.org/") for row in exported)
+          print(f"Clean-install OSM search and CSV/JSON exports verified: {len(rows)} rows")
+          PY
 
   dependency-audit:
     name: Dependency audit (pip-audit)

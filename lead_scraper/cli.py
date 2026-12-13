@@ -1,8 +1,8 @@
 """Command line:  python -m lead_scraper run [options]   (or ``lead-scraper run`` when installed)
 
 Examples
-  python -m lead_scraper run                                   # synthetic sample, template drafts
-  python -m lead_scraper run --keyword dental --out leads.csv --report report.json
+  python -m lead_scraper run --city Lahore --category dentist  # packaged OSM database, template drafts
+  python -m lead_scraper run --source sample --keyword dental --out leads.csv --report report.json
   python -m lead_scraper run --source csv --csv my_list.csv --existing last_run.csv
   python -m lead_scraper run --source csv --csv my_list.csv --keyword dental --enricher groq
 
@@ -46,15 +46,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run the pipeline once")
-    run.add_argument("--source", choices=("sample", "csv"), default="sample")
+    run.add_argument("--source", choices=("osm", "sample", "csv"), default="osm")
     run.add_argument("--csv", type=Path, help="input CSV for --source csv")
     run.add_argument("--keyword", default="", help="business type, e.g. 'dental'")
     run.add_argument("--location", default="", help="e.g. 'Austin, TX'")
+    run.add_argument("--category", default="", help="OSM category, e.g. 'amenity=restaurant'")
+    run.add_argument("--city", default="", help="city boundary/address filter, e.g. Lahore")
+    run.add_argument("--country", default="", help="country filter, e.g. Pakistan")
     run.add_argument("--max-results", type=int, default=20, help="new leads to keep after de-duplication (1-1000)")
     run.add_argument("--enricher", choices=("none", "template", "groq"), default="template")
     run.add_argument("--existing", type=Path, help="CSV from an earlier run: skip leads already in it")
     run.add_argument("--out", type=Path, default=Path("leads.csv"))
     run.add_argument("--report", type=Path, help="also write a JSON run report")
+    run.add_argument("--json-out", type=Path, help="also export the full lead records as JSON")
     run.add_argument("--sheet", action="store_true", help="also append to the Google Sheet in GOOGLE_SHEET_NAME")
     verbosity = run.add_mutually_exclusive_group()
     verbosity.add_argument("-v", "--verbose", action="store_true", help="debug details on stderr")
@@ -63,6 +67,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def build_source(args: argparse.Namespace, settings: Settings) -> LeadSource:
+    if args.source == "osm":
+        from .osm_data import OsmDatabaseSource
+
+        return OsmDatabaseSource()
     if args.source == "sample":
         return SampleSource()
     if not args.csv:
@@ -121,10 +129,31 @@ class RunPlan:
 
 def _prepare(args: argparse.Namespace, settings: Settings | None) -> RunPlan:
     settings = settings or load_settings()
+    output_paths = [("--out", args.out)]
+    if args.report:
+        output_paths.append(("--report", args.report))
+    if args.json_out:
+        output_paths.append(("--json-out", args.json_out))
+    seen_paths: dict[Path, str] = {}
+    for flag, path in output_paths:
+        resolved = path.resolve()
+        previous_flag = seen_paths.get(resolved)
+        if previous_flag:
+            raise ConfigError(f"{previous_flag} and {flag} must use different output paths")
+        seen_paths[resolved] = flag
     check_writable(args.out, "--out")
     if args.report:
         check_writable(args.report, "--report")
-    query = SearchQuery(keyword=args.keyword, location=args.location, max_results=args.max_results)
+    if args.json_out:
+        check_writable(args.json_out, "--json-out")
+    query = SearchQuery(
+        keyword=args.keyword,
+        location=args.location,
+        max_results=args.max_results,
+        category=args.category,
+        city=args.city,
+        country=args.country,
+    )
     source = build_source(args, settings)
     enricher = build_enricher(args, settings)
     sink = None
@@ -173,6 +202,8 @@ def main(argv: Sequence[str] | None = None, *, settings: Settings | None = None)
         written = write_csv(report.leads, args.out)
         if args.report:
             write_json(report.summary(), args.report)
+        if args.json_out:
+            write_json([lead.to_row() for lead in report.leads], args.json_out)
         _print_outcome(report, args.out, written)
         return 0 if report.ok else 1
     finally:

@@ -18,6 +18,9 @@ token.json
 *.csv
 *.xlsx
 report*.json
+*.osm.pbf
+lead_scraper/data/.osm-build-*.sqlite*
+*.pbf
 
 # Python / tooling
 .venv/

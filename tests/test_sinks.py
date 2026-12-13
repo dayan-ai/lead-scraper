@@ -11,6 +11,7 @@ from lead_scraper.sinks import (
     GoogleSheetSink,
     SinkError,
     leads_to_csv,
+    leads_to_json,
     read_leads_csv,
     write_csv,
     write_json,
@@ -45,6 +46,13 @@ def test_csv_output_neutralises_formulas_and_has_all_fields(tmp_path):
 def test_write_json(tmp_path):
     write_json({"a": 1}, tmp_path / "r.json")
     assert json.loads((tmp_path / "r.json").read_text()) == {"a": 1}
+
+
+def test_leads_to_json_exports_full_records_and_source_links():
+    lead = Lead(business_name="Acme", source_ref="https://www.openstreetmap.org/node/7")
+    rows = json.loads(leads_to_json([lead]))
+    assert rows[0]["business_name"] == "Acme"
+    assert rows[0]["source_ref"] == "https://www.openstreetmap.org/node/7"
 
 
 class FakeWorksheet:

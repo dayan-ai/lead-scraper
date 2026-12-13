@@ -46,6 +46,33 @@ def test_normalize_url(raw, expected):
     assert normalize_url(raw) == expected
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "http://127.0.0.1",
+        "http://10.0.0.1",
+        "http://172.16.0.1",
+        "http://192.168.1.1",
+        "http://169.254.169.254",
+        "http://[::1]",
+        "http://[fc00::1]",
+        "http://[fe80::1]",
+        "http://localhost",
+        "http://dashboard.localhost",
+        "http://printer.local",
+        "http://router.lan",
+        "http://service.internal",
+        "http://host.home.arpa",
+    ],
+)
+def test_normalize_url_rejects_private_network_destinations(raw):
+    assert normalize_url(raw) == ""
+
+
+def test_normalize_url_allows_public_ip_websites():
+    assert normalize_url("https://1.1.1.1") == "https://1.1.1.1"
+
+
 @pytest.mark.parametrize(("raw", "expected"), [("(512) 555-0101", "(512) 555-0101"), ("555", ""), ("", ""), (None, "")])
 def test_normalize_phone(raw, expected):
     assert normalize_phone(raw) == expected
