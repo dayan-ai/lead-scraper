@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lead-scraper"
-version = "0.2.0"
+version = "0.3.0"
 description = "Authorized-source lead pipeline (no web scraper included): validate, de-duplicate, optionally draft outreach notes with AI, and export structured results."
 readme = "README.md"
 requires-python = ">=3.10"
