@@ -27,7 +27,7 @@ the public-demo safeguards and hosted configuration.
 | Drafts | Template (no AI) or Groq. Listing text is passed as delimited data; every draft is checked for figures, links, e-mail addresses, phone numbers and claims that are not in the lead's record, and for truncation; flags go to a `review_flags` column. AI runs have a per-run budget and stop after 3 failed leads in a row |
 | Requests | AI calls are paced (`GROQ_MIN_INTERVAL_SECONDS`) with one bounded retry layer (SDK retries off) that honours `Retry-After`. Sheets reads are retried; an append is retried only after HTTP 429 |
 | Output | CSV/Sheets formula injection is neutralised; full lead records and a separate run summary are available as JSON |
-| OSM search | Indexed SQLite snapshot filtered by city boundary/address, OSM category, and keyword; every result links to its OSM object and the UI shows dataset freshness/coverage |
+| OSM search | Indexed SQLite snapshot filtered by city boundary/address, OSM category, keyword, and optionally businesses with a phone or website; the public demo paginates up to 500 deduplicated results (25 per page), flags coordinate-only names, links each result to its OSM object, and shows dataset freshness/coverage |
 
 ## Architecture
 
@@ -163,7 +163,7 @@ the process environment. Invalid numbers stop the run with a message naming the 
 | `SENDER_COMPANY` | `our team` | — | Named in the drafting prompt only |
 | `GOOGLE_SHEETS_CREDENTIALS_PATH` | `credentials/service_account.json` | — | Service-account key file (gitignored folder) |
 | `GOOGLE_SHEET_NAME` | — | — | Sheet to append to (`--sheet`, dashboard checkbox) |
-| `LEAD_SCRAPER_PUBLIC_DEMO` | off | `1`/`true`/`yes`/`on` | Dashboard public demo mode: packaged OSM or optional synthetic data, template drafts only, no uploads/Sheets, 25 leads per run, 5 s between runs. Also read from Streamlit secrets ([deploy guide](docs/DEPLOY_STREAMLIT.md)) |
+| `LEAD_SCRAPER_PUBLIC_DEMO` | off | `1`/`true`/`yes`/`on` | Dashboard public demo mode: packaged OSM or optional synthetic data, template drafts only, no uploads/Sheets, up to 500 OSM results per search (25 per page) or 25 synthetic leads per run, 5 s between searches. Also read from Streamlit secrets ([deploy guide](docs/DEPLOY_STREAMLIT.md)) |
 
 The dashboard's `.streamlit/config.toml` binds to `localhost`, turns off usage statistics, hides
 tracebacks in the browser (`showErrorDetails = "none"`) and caps uploads at 5 MB. Streamlit

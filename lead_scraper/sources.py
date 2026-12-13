@@ -158,6 +158,7 @@ class SearchQuery:
     category: str = ""
     city: str = ""
     country: str = ""
+    require_business_contact: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.max_results, int) or not 1 <= self.max_results <= MAX_QUERY_RESULTS:

@@ -25,6 +25,7 @@ import json
 import logging
 import math
 import time
+from dataclasses import replace
 
 import pandas as pd
 import streamlit as st
@@ -34,16 +35,18 @@ from lead_scraper.config import PUBLIC_DEMO_ENV, Settings, SettingsError, is_ena
 from lead_scraper.dedupe import keys_for_existing
 from lead_scraper.enrichment import Enricher, GroqEnricher, TemplateEnricher
 from lead_scraper.models import Lead
-from lead_scraper.osm_data import MAX_SEARCH_TERM_LENGTH, OsmDatabaseSource, database_summary
+from lead_scraper.osm_data import MAX_SEARCH_TERM_LENGTH, OsmDatabaseSource, database_summary, is_coordinate_only_name
 from lead_scraper.pipeline import PipelineReport, run_pipeline
 from lead_scraper.sinks import GoogleSheetSink, SinkError, leads_to_csv, leads_to_json
 from lead_scraper.sources import MAX_CSV_ROWS, CsvSource, LeadSource, SampleSource, SearchQuery, SourceError
 
 logger = logging.getLogger("lead_scraper.app")
 TITLE = "Lead Scraper — OpenStreetMap business discovery"
+DEMO_PAGE_LIMIT = 25
+DEMO_SEARCH_RESULT_CAP = 500
 RESULT_COLUMNS = {
     "business_name": "Business",
-    "review_flags": "Review flags",
+    "review_flags": "Review / data flags",
     "category": "Category",
     "website": "Website",
     "phone": "Phone",
@@ -124,7 +127,18 @@ with st.sidebar:
         max_chars=MAX_SEARCH_TERM_LENGTH,
     )
     cap = settings.max_results_cap
-    max_results = st.slider("Max new leads", 5, cap, min(25, cap), 5, help="Counted after duplicates are removed.")
+    max_results_label = "Records per page" if DEMO and source_key == "osm" else "Max new leads"
+    max_results = st.slider(
+        max_results_label,
+        5,
+        cap,
+        min(DEMO_PAGE_LIMIT, cap),
+        5,
+        help="Counted after duplicates are removed." if max_results_label == "Max new leads" else "Up to 25 records per page.",
+    )
+    require_business_contact = (
+        st.checkbox("Only businesses with a phone or website", key="osm_contact_filter") if source_key == "osm" else False
+    )
     enricher_options = ["template"] if DEMO else list(ENRICHER_LABELS)
     enricher_key = str(st.selectbox("Outreach drafts", enricher_options, format_func=lambda key: ENRICHER_LABELS[key]))
     if enricher_key == "groq" and not settings.groq_ready:
@@ -133,10 +147,17 @@ with st.sidebar:
         st.caption(f"AI budget: up to {settings.groq_max_drafts} leads per run, two requests each.")
     if DEMO:
         use_sheet = False
-        st.caption(
-            f"Public demo limits: up to {cap} new leads per run and one run every "
-            f"{settings.run_cooldown_seconds:g} s. CSV upload, AI drafts and Google Sheets are off."
-        )
+        if source_key == "osm":
+            st.caption(
+                f"Public demo limits: up to {DEMO_SEARCH_RESULT_CAP} OSM results per search "
+                f"({DEMO_PAGE_LIMIT} per page) and one search every {settings.run_cooldown_seconds:g} s. "
+                "CSV upload, AI drafts and Google Sheets are off."
+            )
+        else:
+            st.caption(
+                f"Public demo limits: up to {cap} new leads per run and one run every "
+                f"{settings.run_cooldown_seconds:g} s. CSV upload, AI drafts and Google Sheets are off."
+            )
     else:
         use_sheet = st.checkbox("Skip leads already in my Google Sheet and append new ones", disabled=not settings.sheets_ready)
     run_clicked = st.button("Run pipeline", type="primary", width="stretch")
@@ -188,6 +209,34 @@ def cooldown_left() -> float:
     return max(0.0, settings.run_cooldown_seconds - (time.monotonic() - finished))
 
 
+def current_query_signature() -> tuple[object, ...]:
+    is_paginated_demo_search = DEMO and source_key == "osm"
+    return (
+        source_key,
+        keyword.strip(),
+        category.strip(),
+        city.strip(),
+        country.strip(),
+        require_business_contact,
+        DEMO_SEARCH_RESULT_CAP if is_paginated_demo_search else max_results,
+    )
+
+
+def describe_query(report: PipelineReport) -> str:
+    query = report.query
+    source_label = SOURCE_LABELS.get(st.session_state.get("last_source_key", ""), report.source)
+    parts = [
+        f"source={source_label}",
+        f"city={query.get('city') or 'any'}",
+        f"country={query.get('country') or 'any'}",
+        f"category={query.get('category') or 'any'}",
+        f"keyword={query.get('keyword') or 'any'}",
+    ]
+    if query.get("require_business_contact"):
+        parts.append("phone or website required")
+    return "; ".join(parts)
+
+
 def run() -> PipelineReport | None:
     with st.status("Running the pipeline…", expanded=True) as status:
         log = st.empty()
@@ -203,7 +252,10 @@ def run() -> PipelineReport | None:
                 category=category,
                 city=city,
                 country=country,
-                max_results=min(max_results, settings.max_results_cap),
+                max_results=(
+                    DEMO_SEARCH_RESULT_CAP if DEMO and source_key == "osm" else min(max_results, settings.max_results_cap)
+                ),
+                require_business_contact=require_business_contact,
             )
             source, enricher = build_source(), build_enricher()
             sink: GoogleSheetSink | None = None
@@ -219,12 +271,27 @@ def run() -> PipelineReport | None:
         report = run_pipeline(
             source, query, enricher=enricher, existing_keys=keys_for_existing(existing), sink=sink, on_progress=progress
         )
+        if source_key == "osm":
+            report.leads = [
+                replace(
+                    lead,
+                    review_flags="; ".join(
+                        flag
+                        for flag in (
+                            lead.review_flags,
+                            "questionable name (coordinates only)" if is_coordinate_only_name(lead.business_name) else "",
+                        )
+                        if flag
+                    ),
+                )
+                for lead in report.leads
+            ]
         label = f"Run finished: {len(report.leads)} new lead(s)" + ("" if report.ok else " with errors")
         status.update(label=label, state="complete" if report.ok else "error", expanded=False)
     return report
 
 
-def show_report(report: PipelineReport) -> None:
+def show_report(report: PipelineReport, page_size: int) -> None:
     figures = [
         ("Fetched", report.fetched),
         ("Rejected", len(report.rejected)),
@@ -233,6 +300,10 @@ def show_report(report: PipelineReport) -> None:
         ("Drafted", report.enriched),
         ("Flagged for review", report.review_flagged),
     ]
+    is_osm = report.source.startswith("OpenStreetMap")
+    questionable_names = sum(is_coordinate_only_name(lead.business_name) for lead in report.leads) if is_osm else 0
+    if is_osm:
+        figures.append(("Questionable names", questionable_names))
     for col, (label, value) in zip(st.columns(len(figures)), figures, strict=True):
         col.metric(label, value)
     if report.input_truncated:
@@ -246,13 +317,47 @@ def show_report(report: PipelineReport) -> None:
         st.caption(f"Note: {note}")
     if report.leads:
         if report.review_flagged:
-            st.warning("Some drafts contain content not found in the listing (see **Review flags**). Check them before use.")
+            st.warning(
+                "Some drafts contain content not found in the listing (see **Review / data flags**). Check them before use."
+            )
         columns = dict(RESULT_COLUMNS)
-        is_osm = report.source.startswith("OpenStreetMap")
         if is_osm:
             columns["source_ref"] = "OpenStreetMap source"
-        frame = pd.DataFrame([lead.to_row() for lead in report.leads])[list(columns)].rename(columns=columns)
-        frame["Review flags"] = frame["Review flags"].map(lambda flags: f"⚠ {flags}" if flags else "")
+        displayed_leads = report.leads
+        if DEMO and is_osm:
+            page_size = min(max(1, page_size), DEMO_PAGE_LIMIT)
+            page_count = max(1, math.ceil(len(report.leads) / page_size))
+            page = min(max(0, st.session_state.get("result_page", 0)), page_count - 1)
+            previous, status, following = st.columns([1, 4, 1])
+            if previous.button("Previous page", disabled=page == 0, key="results_previous_page"):
+                page -= 1
+            if following.button("Next page", disabled=page >= page_count - 1, key="results_next_page"):
+                page += 1
+            st.session_state["result_page"] = page
+            start = page * page_size
+            end = min(start + page_size, len(report.leads))
+            displayed_leads = report.leads[start:end]
+            matched_count = len(report.leads) + report.over_limit
+            if report.over_limit or report.input_truncated:
+                matched_label = f"at least {matched_count:,}" if report.input_truncated else f"{matched_count:,}"
+                status.caption(
+                    f"Showing {start + 1}-{end} of {len(report.leads):,} accessible results; "
+                    f"{matched_label} deduplicated matches found."
+                )
+            else:
+                status.caption(f"Showing {start + 1}-{end} of {len(report.leads):,} deduplicated results.")
+            if report.over_limit:
+                st.warning(
+                    f"This search is capped at {DEMO_SEARCH_RESULT_CAP} exported results. "
+                    "Narrow the filters to search additional businesses."
+                )
+            st.caption(
+                f"Downloads include all {len(report.leads):,} results returned by this completed search, "
+                "not only the current page."
+            )
+        frame = pd.DataFrame([lead.to_row() for lead in displayed_leads])[list(columns)].rename(columns=columns)
+        review_column = RESULT_COLUMNS["review_flags"]
+        frame[review_column] = frame[review_column].map(lambda flags: f"⚠ {flags}" if flags else "")
         column_config = {"Website": st.column_config.LinkColumn("Website")}
         if is_osm:
             column_config["OpenStreetMap source"] = st.column_config.LinkColumn("OpenStreetMap source")
@@ -262,11 +367,26 @@ def show_report(report: PipelineReport) -> None:
             hide_index=True,
             column_config=column_config,
         )
-        st.download_button("Download CSV", leads_to_csv(report.leads), "leads.csv", "text/csv")
-        st.download_button("Download leads (JSON)", leads_to_json(report.leads), "leads.json", "application/json")
         st.download_button(
-            "Download run report (JSON)", json.dumps(report.summary(), indent=2, default=str), "report.json", "application/json"
+            f"Download all {len(report.leads):,} results from last completed search (CSV)",
+            leads_to_csv(report.leads),
+            "leads.csv",
+            "text/csv",
         )
+        st.download_button(
+            f"Download all {len(report.leads):,} results from last completed search (JSON)",
+            leads_to_json(report.leads),
+            "leads.json",
+            "application/json",
+        )
+        st.download_button(
+            "Download last completed run report (JSON)",
+            json.dumps(report.summary(), indent=2, default=str),
+            "report.json",
+            "application/json",
+        )
+        if questionable_names:
+            st.warning("Coordinate-only business names are questionable; verify their OpenStreetMap source links.")
     elif report.ok and report.fetched == 0:
         st.info("No source-backed businesses matched this search. No synthetic results are substituted.")
     with st.expander(f"Rejected records ({len(report.rejected)})"):
@@ -291,15 +411,30 @@ tab_run, tab_settings = tabs[0], tabs[-1]
 
 with tab_run:
     if run_clicked and (wait := cooldown_left()) > 0:
-        st.warning(f"Public demo: please wait {math.ceil(wait)} s before the next run.")
+        st.warning(
+            f"Search blocked by the public-demo cooldown; please wait {math.ceil(wait)} s. "
+            "The last completed search remains displayed."
+        )
     elif run_clicked:
-        st.session_state["report"] = run()
-        st.session_state["last_run_finished"] = time.monotonic()
+        completed = run()
+        if completed is not None:
+            st.session_state["report"] = completed
+            st.session_state["last_run_finished"] = time.monotonic()
+            st.session_state["last_query_signature"] = current_query_signature()
+            st.session_state["last_source_key"] = source_key
+            st.session_state["last_page_size"] = max_results
+            st.session_state["result_page"] = 0
     current: PipelineReport | None = st.session_state.get("report")
     if current is None:
         st.info("Choose OpenStreetMap Pakistan and enter a city, category, or keyword to search real listings.")
     else:
-        show_report(current)
+        st.caption(f"Last completed query: {describe_query(current)}")
+        if st.session_state.get("last_query_signature") != current_query_signature():
+            st.warning(
+                "Filters changed since this search. The displayed results and downloads still belong to the "
+                "last completed query shown above."
+            )
+        show_report(current, st.session_state.get("last_page_size", max_results))
 
 if not DEMO:
     with tabs[1]:
@@ -348,7 +483,8 @@ with tab_settings:
             "- **Public demo:** packaged OpenStreetMap data or the optional synthetic sample; template drafts only "
             "(no AI calls), no uploads and no Google Sheets. Search uses the read-only local database with no external "
             "requests. Results live only in this browser session; downloads are generated in memory.\n"
-            f"- Limits: up to {settings.max_results_cap} new leads per run and one run every "
+            f"- Limits: up to {DEMO_SEARCH_RESULT_CAP} OSM results per search (at most {DEMO_PAGE_LIMIT} per page), "
+            f"or {settings.max_results_cap} sample leads per run; one search every "
             f"{settings.run_cooldown_seconds:g} s per session.\n"
             "- To import your own authorized CSV or use AI drafts or Google Sheets, run the app locally (see the README)."
         )
@@ -357,7 +493,7 @@ with tab_settings:
         "- Only business-level fields are read; columns with personal names, job titles, e-mail addresses, "
         "personal phones and social profiles are ignored.\n"
         "- Drafts are labelled as drafts. Figures, links, contact details and claims that are not in the "
-        "listing are flagged in **Review flags**.\n"
+        "listing are flagged in **Review / data flags**.\n"
         "- Runs are synchronous; with AI drafts each lead takes two paced requests.\n"
         "- OSM business data and the derived search database are ODbL; application code remains MIT.\n"
         "- Read **docs/RESPONSIBLE_USE.md** before adding any data source."

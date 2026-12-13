@@ -156,7 +156,7 @@ def run_pipeline(
     unique = list(deduped.unique)
     report.over_limit = max(0, len(unique) - query.max_results)
     if report.over_limit:
-        report.notes.append(f"{report.over_limit} more new lead(s) matched; raise max results to include them")
+        report.notes.append(f"{report.over_limit} more new lead(s) matched beyond the requested limit")
     say(f"{len(unique)} new, {len(report.duplicates)} duplicate(s) skipped.")
 
     collected_at = clock()
