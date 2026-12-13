@@ -61,9 +61,9 @@ API keys.
      anyway, but they should never sit on a public instance.
 6. Click **Save**, then **Deploy**. The first build installs `requirements.txt` and takes a few
    minutes.
-7. Check the deployed app. The blue banner should read *"Public demo · OpenStreetMap live search or
-   packaged snapshot · template drafts only · no web scraping"*. The sidebar should offer live OSM search,
-   the OSM Pakistan snapshot, CSV import and the optional synthetic sample, and the tabs should be **Results** and **Settings**. If the banner is
+7. Check the deployed app. The blue banner should read *"Public demo · packaged OpenStreetMap data
+   (Pakistan) · template drafts only · no web scraping"*. The sidebar should offer the OSM Pakistan snapshot,
+   CSV import and the optional synthetic sample (no live search), and the tabs should be **Results** and **Settings**. If the banner is
    missing, the secret was not applied: fix it under the app's **Settings → Secrets** and reboot
    the app.
 
