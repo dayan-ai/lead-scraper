@@ -79,42 +79,55 @@ class OsmDatabaseSource:
         if not any((query.keyword.strip(), query.category.strip(), query.city.strip(), query.location.strip())):
             raise SourceError("Enter a city, category, or keyword to search the OpenStreetMap dataset.")
 
-        clauses: list[str] = []
-        params: list[str | int] = []
-        for field, term in (("city_key", query.city), ("country_key", query.country)):
-            normalized = normalize_search_term(term)
-            if normalized:
-                clauses.append(f"b.{field} = ?")
-                params.append(normalized)
+        city_filter = normalize_search_term(query.city) or None
+        country_filter = normalize_search_term(query.country) or None
+        location_city: str | None = None
+        location_country: str | None = None
+        location_single: str | None = None
         if query.location.strip():
             parts = [normalize_search_term(part) for part in query.location.split(",") if part.strip()]
             if len(parts) >= 2:
-                clauses.extend(("b.city_key = ?", "b.country_key = ?"))
-                params.extend((parts[0], parts[-1]))
+                location_city, location_country = parts[0], parts[-1]
             elif parts:
-                clauses.append("(b.city_key = ? OR b.country_key = ?)")
-                params.extend((parts[0], parts[0]))
-        if query.category.strip():
-            clauses.append("instr(b.category_key, ?) > 0")
-            params.append(normalize_search_term(query.category))
+                location_single = parts[0]
+        category_filter = normalize_search_term(query.category) or None
         keyword_query = _fts_query(query.keyword)
-        if keyword_query:
-            clauses.append("b.id IN (SELECT rowid FROM business_fts WHERE business_fts MATCH ?)")
-            params.append(keyword_query)
-        if not clauses:
+        if not any((city_filter, country_filter, location_city, location_country, location_single, category_filter, keyword_query)):
             raise SourceError("Enter a city, category, or keyword to search the OpenStreetMap dataset.")
 
-        where = " WHERE " + " AND ".join(clauses)
         try:
             with closing(sqlite3.connect(_database_uri(self.path), uri=True)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA query_only = ON")
                 rows = db.execute(
                     "SELECT b.osm_type, b.osm_id, b.name, b.category, b.website, b.phone, b.address, "
-                    "b.city, b.country FROM businesses b"
-                    + where
-                    + " ORDER BY b.name COLLATE NOCASE, b.osm_type, b.osm_id LIMIT ?",
-                    [*params, MAX_DATABASE_RESULTS + 1],
+                    "b.city, b.country FROM businesses b WHERE "
+                    "(? IS NULL OR b.city_key = ?) AND "
+                    "(? IS NULL OR b.country_key = ?) AND "
+                    "(? IS NULL OR b.city_key = ?) AND "
+                    "(? IS NULL OR b.country_key = ?) AND "
+                    "(? IS NULL OR b.city_key = ? OR b.country_key = ?) AND "
+                    "(? IS NULL OR instr(b.category_key, ?) > 0) AND "
+                    "(? IS NULL OR b.id IN (SELECT rowid FROM business_fts WHERE business_fts MATCH ?)) "
+                    "ORDER BY b.name COLLATE NOCASE, b.osm_type, b.osm_id LIMIT ?",
+                    (
+                        city_filter,
+                        city_filter,
+                        country_filter,
+                        country_filter,
+                        location_city,
+                        location_city,
+                        location_country,
+                        location_country,
+                        location_single,
+                        location_single,
+                        location_single,
+                        category_filter,
+                        category_filter,
+                        keyword_query or None,
+                        keyword_query or None,
+                        MAX_DATABASE_RESULTS + 1,
+                    ),
                 ).fetchall()
                 metadata = dict(db.execute("SELECT key, value FROM metadata"))
         except sqlite3.Error as exc:
