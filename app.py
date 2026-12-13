@@ -114,9 +114,7 @@ with st.sidebar:
     source_key = str(st.radio("Source", source_options, format_func=lambda key: SOURCE_LABELS[key]))
     upload = st.file_uploader("CSV file", type=["csv"]) if source_key == "csv" and not DEMO else None
     category = st.text_input("Category", placeholder="e.g. amenity=restaurant, dentist", max_chars=MAX_SEARCH_TERM_LENGTH)
-    keyword = st.text_input(
-        "Business type / keyword", placeholder="e.g. dentist, restaurant", max_chars=MAX_SEARCH_TERM_LENGTH
-    )
+    keyword = st.text_input("Business type / keyword", placeholder="e.g. dentist, restaurant", max_chars=MAX_SEARCH_TERM_LENGTH)
     city = st.text_input("City", placeholder="e.g. Lahore", max_chars=MAX_SEARCH_TERM_LENGTH)
     country = st.text_input(
         "Country",
