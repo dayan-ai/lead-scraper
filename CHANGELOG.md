@@ -8,9 +8,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
-- Live OpenStreetMap business search anywhere in the world: Nominatim geocoding plus one Overpass query per run,
-  rate-limited, with fallback Overpass instances (`--source osm-live` in the CLI; a dashboard source next to the offline snapshot).
+- Experimental live OpenStreetMap business search for the CLI and local dashboard (`--source osm-live`): Nominatim
+  geocoding plus one rate-limited Overpass query per run on a single endpoint (`OSM_OVERPASS_URL`, default
+  overpass-api.de), retried on that endpoint only.
 - The public dashboard accepts an authorized CSV import, processed in memory and never stored.
+- PyPI publishing instructions for maintainers (`docs/PUBLISHING.md`); nothing is published yet.
+
+### Changed
+
+- The public deployment does not offer live search: it depends on shared public Overpass servers, which failed
+  every request during verification. Its discovery source stays the Pakistan snapshot. Other public Overpass
+  mirrors are never rotated in to work around their limits.
 
 ## [0.3.0] — 2026-12-13
 

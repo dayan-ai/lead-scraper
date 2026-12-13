@@ -4,8 +4,10 @@ Free and permitted under the OSM usage policies when used gently: requests ident
 (User-Agent), Nominatim is called at most once per second and geocodes are cached, each search
 covers one bounded area (a city or district, not a country) and sends a single Overpass query.
 Data © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright).
-Set OSM_NOMINATIM_URL / OSM_OVERPASS_URL to use your own instances, and OSM_CONTACT to the
-contact URL or e-mail that should appear in the User-Agent.
+Searches use one Overpass endpoint: busy or rate-limited replies are retried on that endpoint only (honouring
+Retry-After), never by switching to other public mirrors. Set OSM_NOMINATIM_URL / OSM_OVERPASS_URL to use your
+own instances, and OSM_CONTACT to the contact URL or e-mail that should appear in the User-Agent. The public
+dashboard deployment does not offer live search.
 """
 
 from __future__ import annotations
@@ -28,16 +30,8 @@ from .osm_tags import BUSINESS_TAGS, address_from_tags, business_category
 from .sources import Rejected, SearchQuery, SourceError, SourceResult
 
 NOMINATIM_URL = os.environ.get("OSM_NOMINATIM_URL", "https://nominatim.openstreetmap.org/search")
-# Public instances, tried in order when one is overloaded (they often return 504/502 under load).
-OVERPASS_URLS = tuple(
-    url.strip()
-    for url in os.environ.get(
-        "OSM_OVERPASS_URL",
-        "https://overpass-api.de/api/interpreter,https://overpass.kumi.systems/api/interpreter,"
-        "https://overpass.private.coffee/api/interpreter",
-    ).split(",")
-    if url.strip()
-)
+# A single endpoint (the main public instance unless OSM_OVERPASS_URL names your own); no mirror rotation.
+OVERPASS_URL = os.environ.get("OSM_OVERPASS_URL", "https://overpass-api.de/api/interpreter").strip()
 DEFAULT_CONTACT = "https://github.com/dayan-ai/lead-scraper"
 MAX_AREA_DEGREES = 1.0  # ~110 km: one city or district per search, never a whole country
 OVERPASS_TIMEOUT_S = 25
@@ -127,13 +121,10 @@ class OsmLiveSource:
         return with_retries(once, attempts=attempts, **self._retry_kwargs)
 
     def _overpass(self, data: bytes) -> Any:
-        last: BaseException | None = None
-        for url in OVERPASS_URLS:
-            try:
-                return self._call(_overpass_limit, url, data, attempts=2)
-            except (OsmHttpError, ConnectionError, TimeoutError) as exc:
-                last = exc
-        raise SourceError(f"OpenStreetMap search servers are busy; try again shortly ({last}).")
+        try:
+            return self._call(_overpass_limit, OVERPASS_URL, data, attempts=2)
+        except (OsmHttpError, ConnectionError, TimeoutError) as exc:
+            raise SourceError(f"The OpenStreetMap search server is busy or unavailable; try again later ({exc}).") from exc
 
     def geocode(self, place: str) -> tuple[float, float, float, float, str]:
         return _geocode_cached(self, clean_term(place))

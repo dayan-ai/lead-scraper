@@ -87,7 +87,7 @@ class Settings:
         """Safe-to-display status of every integration (never the secret values)."""
         if self.public_demo:
             return {
-                "Public demo mode": "on (live OpenStreetMap search, OSM snapshot, in-memory CSV import, template drafts)",
+                "Public demo mode": "on (packaged OSM snapshot, in-memory CSV import, synthetic sample, template drafts)",
                 "Groq AI enrichment": DEMO_DISABLED,
                 "Google Sheets": DEMO_DISABLED,
             }

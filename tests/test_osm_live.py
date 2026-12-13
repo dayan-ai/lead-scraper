@@ -72,21 +72,17 @@ def test_country_sized_areas_are_refused():
         OsmLiveSource(http_get=http, sleep=lambda _s: None).fetch(SearchQuery(category="dentist", location="Pakistan"))
 
 
-def test_busy_overpass_instance_falls_back_to_the_next(monkeypatch):
-    monkeypatch.setattr(osm_live, "OVERPASS_URLS", ("https://a.example/api", "https://b.example/api"))
+def test_busy_overpass_is_retried_on_the_same_endpoint_never_a_mirror(monkeypatch):
+    monkeypatch.setattr(osm_live, "OVERPASS_URL", "https://a.example/api")
     busy = OsmHttpError(502, {}, "HTTP 502")
-    http = FakeHttp([busy, busy, ELEMENTS])
+    http = FakeHttp([busy, ELEMENTS])
     result = OsmLiveSource(http_get=http, sleep=lambda _s: None).fetch(SearchQuery(category="dentist", location="Austin X"))
     assert len(result.leads) == 2
-    assert [url for url, _ in http.calls if "nominatim" not in url] == [
-        "https://a.example/api",
-        "https://a.example/api",
-        "https://b.example/api",
-    ]
+    assert [url for url, _ in http.calls if "nominatim" not in url] == ["https://a.example/api", "https://a.example/api"]
 
 
 def test_all_overpass_instances_busy_is_a_clear_error(monkeypatch):
-    monkeypatch.setattr(osm_live, "OVERPASS_URLS", ("https://a.example/api",))
+    monkeypatch.setattr(osm_live, "OVERPASS_URL", "https://a.example/api")
     busy = OsmHttpError(504, {}, "HTTP 504")
     with pytest.raises(SourceError, match="busy"):
         OsmLiveSource(http_get=FakeHttp([busy, busy]), sleep=lambda _s: None).fetch(

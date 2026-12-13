@@ -66,7 +66,7 @@ SOURCE_LABELS = {
     "sample": "Synthetic sample (optional)",
 }
 ENRICHER_LABELS = {"template": "Template drafts (no AI)", "groq": "AI drafts via Groq", "none": "No drafts"}
-DEMO_BANNER = "Public demo · OpenStreetMap live search or packaged snapshot · template drafts only · no web scraping"
+DEMO_BANNER = "Public demo · packaged OpenStreetMap data (Pakistan) · template drafts only · no web scraping"
 
 st.set_page_config(page_title=TITLE, page_icon="⚡", layout="wide", initial_sidebar_state="expanded")
 
@@ -88,8 +88,8 @@ st.markdown(
 </style>
 <div class="banner">
   <h1>⚡ Lead Scraper — OpenStreetMap business discovery</h1>
-  <p>Search OpenStreetMap live or a local snapshot → validate → de-duplicate → optional outreach drafts →
-     CSV / JSON. No web scraping.</p>
+  <p>Search OpenStreetMap business data → validate → de-duplicate → optional outreach drafts → CSV / JSON.
+     No web scraping.</p>
 </div>
 """,
     unsafe_allow_html=True,
@@ -116,7 +116,8 @@ if DEMO:
 # ── Sidebar ─────────────────────────────────────────────────────────────
 with st.sidebar:
     st.header("Run")
-    source_options = list(SOURCE_LABELS)
+    # Live search depends on shared public Overpass servers, so the public deployment offers only the snapshot.
+    source_options = [key for key in SOURCE_LABELS if not (DEMO and key == "osm_live")]
     source_key = str(st.radio("Source", source_options, format_func=lambda key: SOURCE_LABELS[key]))
     upload = st.file_uploader("CSV file", type=["csv"]) if source_key == "csv" else None
     category = st.text_input("Category", placeholder="e.g. amenity=restaurant, dentist", max_chars=MAX_SEARCH_TERM_LENGTH)
@@ -165,11 +166,14 @@ with st.sidebar:
     else:
         use_sheet = st.checkbox("Skip leads already in my Google Sheet and append new ones", disabled=not settings.sheets_ready)
     run_clicked = st.button("Run pipeline", type="primary", width="stretch")
-    st.caption(f"v{__version__} · OpenStreetMap live search or local snapshot · see docs/RESPONSIBLE_USE.md")
+    discovery = "packaged OSM snapshot" if DEMO else "OSM snapshot or live search"
+    st.caption(f"v{__version__} · {discovery} · see docs/RESPONSIBLE_USE.md")
 
 
 def build_source() -> LeadSource:
     if source_key == "osm_live":
+        if DEMO:
+            raise ValueError("Live OpenStreetMap search is not available on the public deployment.")
         return OsmLiveSource()
     if source_key == "osm":
         return OsmDatabaseSource()

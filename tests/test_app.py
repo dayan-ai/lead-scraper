@@ -95,7 +95,7 @@ def test_invalid_settings_are_shown_not_raised(hermetic, monkeypatch):
 
 
 # ── Public demo mode (LEAD_SCRAPER_PUBLIC_DEMO=1, e.g. on Streamlit Community Cloud) ──────────────
-DEMO_BANNER = "Public demo · OpenStreetMap live search or packaged snapshot · template drafts only · no web scraping"
+DEMO_BANNER = "Public demo · packaged OpenStreetMap data (Pakistan) · template drafts only · no web scraping"
 
 
 @pytest.fixture
@@ -113,13 +113,12 @@ def test_public_demo_offers_osm_and_optional_sample_with_template_drafts(demo):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception
     assert [i.value for i in at.info][0] == DEMO_BANNER
-    assert at.sidebar.radio[0].options == [
+    assert at.sidebar.radio[0].options == [  # no live search on the public deployment
         "OpenStreetMap Pakistan (offline dataset)",
-        "OpenStreetMap live search (worldwide)",
         "Import an authorized CSV",
         "Synthetic sample (optional)",
     ]
-    assert at.sidebar.radio[0].value == "osm"  # offline default: no external calls until live search is chosen
+    assert at.sidebar.radio[0].value == "osm"
     assert len(at.get("file_uploader")) == 0  # only shown once the CSV source is chosen
     assert at.sidebar.selectbox[0].options == ["Template drafts (no AI)"]  # no Groq although a key is set
     assert [c.label for c in at.sidebar.checkbox] == ["Only businesses with a phone or website"]
@@ -368,7 +367,18 @@ def test_public_demo_can_be_switched_on_by_a_streamlit_secret(hermetic):
     assert [i.value for i in at.info][0] == DEMO_BANNER
     assert at.sidebar.radio[0].options == [
         "OpenStreetMap Pakistan (offline dataset)",
-        "OpenStreetMap live search (worldwide)",
         "Import an authorized CSV",
         "Synthetic sample (optional)",
     ]
+
+
+def test_public_demo_refuses_live_search_even_if_requested(demo, monkeypatch):
+    from lead_scraper import osm_live
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("the public deployment must not call the live OSM services")
+
+    monkeypatch.setattr(osm_live, "_http_json", no_network)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert "OpenStreetMap live search (worldwide)" not in at.sidebar.radio[0].options
+    assert "osm_live" not in at.sidebar.radio[0].options
