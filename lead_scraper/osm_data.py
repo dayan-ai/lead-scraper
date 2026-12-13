@@ -14,6 +14,7 @@ from .sources import SearchQuery, SourceError, SourceResult
 DEFAULT_DATABASE = Path(__file__).parent / "data" / "osm_pakistan.sqlite"
 OSM_ATTRIBUTION_URL = "https://www.openstreetmap.org/copyright"
 MAX_DATABASE_RESULTS = 10_000
+MAX_SEARCH_TERM_LENGTH = 200
 _WORD = re.compile(r"[^\w]+", re.UNICODE)
 DATABASE_SCHEMA = """
 CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -76,6 +77,15 @@ class OsmDatabaseSource:
     def fetch(self, query: SearchQuery) -> SourceResult:
         if not self.path.is_file():
             raise SourceError("The OpenStreetMap database is missing; rebuild the packaged Pakistan dataset.")
+        for field, term in (
+            ("keyword", query.keyword),
+            ("category", query.category),
+            ("city", query.city),
+            ("country", query.country),
+            ("location", query.location),
+        ):
+            if len(term) > MAX_SEARCH_TERM_LENGTH:
+                raise SourceError(f"{field.capitalize()} must be {MAX_SEARCH_TERM_LENGTH} characters or fewer.")
         if not any((query.keyword.strip(), query.category.strip(), query.city.strip(), query.location.strip())):
             raise SourceError("Enter a city, category, or keyword to search the OpenStreetMap dataset.")
 

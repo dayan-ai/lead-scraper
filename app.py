@@ -34,7 +34,7 @@ from lead_scraper.config import PUBLIC_DEMO_ENV, Settings, SettingsError, is_ena
 from lead_scraper.dedupe import keys_for_existing
 from lead_scraper.enrichment import Enricher, GroqEnricher, TemplateEnricher
 from lead_scraper.models import Lead
-from lead_scraper.osm_data import OsmDatabaseSource, database_summary
+from lead_scraper.osm_data import MAX_SEARCH_TERM_LENGTH, OsmDatabaseSource, database_summary
 from lead_scraper.pipeline import PipelineReport, run_pipeline
 from lead_scraper.sinks import GoogleSheetSink, SinkError, leads_to_csv, leads_to_json
 from lead_scraper.sources import MAX_CSV_ROWS, CsvSource, LeadSource, SampleSource, SearchQuery, SourceError
@@ -113,14 +113,17 @@ with st.sidebar:
     source_options = ["osm", "sample"] if DEMO else list(SOURCE_LABELS)
     source_key = str(st.radio("Source", source_options, format_func=lambda key: SOURCE_LABELS[key]))
     upload = st.file_uploader("CSV file", type=["csv"]) if source_key == "csv" and not DEMO else None
-    category = st.text_input("Category", placeholder="e.g. amenity=restaurant, dentist")
-    keyword = st.text_input("Business type / keyword", placeholder="e.g. dentist, restaurant")
-    city = st.text_input("City", placeholder="e.g. Lahore")
+    category = st.text_input("Category", placeholder="e.g. amenity=restaurant, dentist", max_chars=MAX_SEARCH_TERM_LENGTH)
+    keyword = st.text_input(
+        "Business type / keyword", placeholder="e.g. dentist, restaurant", max_chars=MAX_SEARCH_TERM_LENGTH
+    )
+    city = st.text_input("City", placeholder="e.g. Lahore", max_chars=MAX_SEARCH_TERM_LENGTH)
     country = st.text_input(
         "Country",
         value="Pakistan" if source_key == "osm" else "",
         key=f"country_{source_key}",
         placeholder="e.g. Pakistan",
+        max_chars=MAX_SEARCH_TERM_LENGTH,
     )
     cap = settings.max_results_cap
     max_results = st.slider("Max new leads", 5, cap, min(25, cap), 5, help="Counted after duplicates are removed.")

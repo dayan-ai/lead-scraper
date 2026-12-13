@@ -136,6 +136,14 @@ def test_search_requires_a_narrowing_term(osm_db):
         OsmDatabaseSource(osm_db).fetch(SearchQuery(country="Pakistan"))
 
 
+@pytest.mark.parametrize("field", ["keyword", "category", "city", "country", "location"])
+def test_search_rejects_overlong_terms(osm_db, field):
+    query = SearchQuery(**{field: "x" * 201})
+
+    with pytest.raises(SourceError, match="200 characters or fewer"):
+        OsmDatabaseSource(osm_db).fetch(query)
+
+
 @pytest.mark.parametrize("query", [SearchQuery(location=",,,"), SearchQuery(keyword="!!!")])
 def test_search_rejects_queries_that_normalize_to_no_filter(osm_db, query):
     with pytest.raises(SourceError, match="Enter a city, category, or keyword"):
