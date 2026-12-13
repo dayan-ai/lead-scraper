@@ -76,9 +76,9 @@ def test_with_retries_backs_off_then_succeeds():
     assert fc.slept == [1, 2]
 
 
-def test_with_retries_honours_retry_after_capped():
+def test_with_retries_waits_as_long_as_retry_after_asks():
     fc = FakeClock()
-    attempts = iter([HttpError(429, "5"), HttpError(429, "999")])
+    attempts = iter([HttpError(429, "5"), HttpError(503, "12")])
 
     def fn():
         exc = next(attempts, None)
@@ -87,7 +87,27 @@ def test_with_retries_honours_retry_after_capped():
         return "done"
 
     assert with_retries(fn, attempts=3, base_delay=1, max_delay=30, sleep=fc.sleep) == "done"
-    assert fc.slept == [5, 30]
+    assert fc.slept == [5, 12]
+
+
+def test_with_retries_never_retries_before_a_long_retry_after():
+    # The old behaviour capped Retry-After 999 s to 30 s, i.e. retried before the server allowed it.
+    fc = FakeClock()
+    calls = []
+
+    def fn():
+        calls.append(1)
+        raise HttpError(429, "999")
+
+    with pytest.raises(HttpError):
+        with_retries(fn, attempts=3, max_delay=30, sleep=fc.sleep)
+    assert calls == [1] and fc.slept == []
+
+
+def test_retry_after_ms_header_is_used():
+    exc = HttpError(429)
+    exc.response.headers = {"retry-after-ms": "1500"}
+    assert retry_after_of(exc) == 1.5
 
 
 def test_with_retries_does_not_retry_permanent_errors():
@@ -114,3 +134,76 @@ def test_with_retries_gives_up_after_attempts():
 def test_with_retries_rejects_zero_attempts():
     with pytest.raises(ValueError):
         with_retries(lambda: 1, attempts=0)
+
+
+# Fakes shaped like the real client libraries' exception hierarchies (no import needed).
+class APIConnectionError(Exception):  # groq / openai
+    pass
+
+
+class APITimeoutError(APIConnectionError):
+    pass
+
+
+class TransportError(Exception):  # httpx
+    pass
+
+
+class TimeoutException(TransportError):
+    pass
+
+
+class ReadTimeout(TimeoutException):
+    pass
+
+
+class NetworkError(TransportError):
+    pass
+
+
+class ConnectError(NetworkError):
+    pass
+
+
+class RequestException(OSError):  # requests
+    pass
+
+
+class Timeout(RequestException):
+    pass
+
+
+class UnsupportedProtocol(TransportError):  # httpx: a configuration error, not transient
+    pass
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (APITimeoutError("t"), True),
+        (APIConnectionError("c"), True),
+        (ReadTimeout("r"), True),
+        (ConnectError("c"), True),
+        (Timeout("t"), True),
+        (UnsupportedProtocol("u"), False),
+        (RequestException("other"), False),
+    ],
+)
+def test_client_library_timeouts_are_transient(exc, expected):
+    # Audit probe R1: SDK timeouts and connection errors were treated as permanent.
+    assert is_transient(exc) is expected
+
+
+def test_real_sdk_exception_classes_are_classified():
+    groq = pytest.importorskip("groq")
+    httpx = pytest.importorskip("httpx")
+    request = httpx.Request("POST", "https://api.invalid/v1/chat")
+    assert is_transient(groq.APITimeoutError(request=request))
+    assert is_transient(groq.APIConnectionError(request=request))
+    assert is_transient(httpx.ReadTimeout("slow", request=request))
+    assert is_transient(httpx.ConnectError("refused", request=request))
+    response = httpx.Response(429, headers={"retry-after": "3"}, request=request)
+    rate_limited = groq.RateLimitError("slow down", response=response, body=None)
+    assert is_transient(rate_limited) and retry_after_of(rate_limited) == 3.0
+    bad_request = groq.BadRequestError("bad", response=httpx.Response(400, request=request), body=None)
+    assert not is_transient(bad_request)

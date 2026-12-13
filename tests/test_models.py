@@ -31,6 +31,10 @@ def test_lead_has_no_personal_data_fields():
         ("HTTP://Shop.Example.com/path?q=1", "http://shop.example.com/path?q=1"),
         ("javascript:alert(1)", ""),
         ("data:text/html,hi", ""),
+        ("https://www.linkedin.com/in/jane-doe-123", ""),
+        ("linkedin.com/pub/jane-doe/1/2/3", ""),
+        ("https://m.facebook.com/profile.php?id=100", ""),
+        ("https://www.linkedin.com/company/acme-dental", "https://www.linkedin.com/company/acme-dental"),
         ("not a url", ""),
         ("", ""),
         (None, ""),
@@ -74,3 +78,8 @@ def test_out_of_range_numbers_become_none(rating, count):
 def test_missing_name_is_rejected():
     with pytest.raises(LeadValidationError, match="missing business name"):
         lead_from_mapping({"business_name": "   "}, source="t")
+
+
+def test_clean_text_strips_bidi_and_c1_controls():
+    # Audit probe L12: U+202E (right-to-left override) survived and could spoof how a name displays.
+    assert clean_text("Acme\u202egnp.exe\u2066x\u2069 \x85Co\x9b") == "Acmegnp.exex Co"

@@ -25,7 +25,9 @@ STATUS_NEW = "New"
 STATUS_ENRICHED = "Enriched"
 STATUS_ENRICHMENT_FAILED = "Enrichment Failed"
 
-_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# C0 and C1 control characters (except tab/newline/CR, which become spaces) and the Unicode
+# bidirectional embedding/override/isolate controls, which can make text display misleadingly.
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _WHITESPACE = re.compile(r"\s+")
 
 
@@ -48,6 +50,7 @@ class Lead:
     icebreaker: str = ""
     ai_use_case: str = ""
     enrichment_note: str = ""
+    review_flags: str = ""  # grounding flags for the drafts, e.g. "figure; url" (see grounding.py)
     status: str = STATUS_NEW
 
     def to_row(self) -> dict[str, Any]:
@@ -65,6 +68,15 @@ def clean_text(value: Any, max_length: int = MAX_TEXT_LENGTH) -> str:
     return text[:max_length]
 
 
+def _is_personal_profile(host: str, path: str) -> bool:
+    """A URL that identifies a person, never a business website (LinkedIn member profiles, Facebook profile.php)."""
+    bare = host.removeprefix("www.").removeprefix("m.")
+    lowered = path.lower()
+    if bare.endswith("linkedin.com") and lowered.startswith(("/in/", "/pub/")):
+        return True
+    return bare.endswith("facebook.com") and lowered.startswith("/profile.php")
+
+
 def normalize_url(value: Any) -> str:
     """An http(s) URL with a plausible host, or '' (javascript:, data:, etc. are dropped)."""
     text = clean_text(value)
@@ -79,6 +91,8 @@ def normalize_url(value: Any) -> str:
         return ""
     host = (parts.hostname or "").lower()
     if parts.scheme.lower() not in ("http", "https") or "." not in host:
+        return ""
+    if _is_personal_profile(host, parts.path or ""):
         return ""
     netloc = host + (f":{port}" if port else "")
     return f"{parts.scheme.lower()}://{netloc}{parts.path or ''}" + (f"?{parts.query}" if parts.query else "")
@@ -105,6 +119,15 @@ def _to_count(value: Any) -> int | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return count if count >= 0 else None
+
+
+def validate_lead(lead: Lead, *, source: str) -> Lead:
+    """Re-apply the ingestion rules to a Lead built elsewhere (e.g. by a custom LeadSource).
+
+    Only the business fields are kept; drafts and status are reset, as for any newly fetched lead.
+    Raises LeadValidationError when the lead has no usable business name.
+    """
+    return lead_from_mapping(lead.to_row(), source=lead.source or source, source_ref=lead.source_ref)
 
 
 def lead_from_mapping(record: Mapping[str, Any], *, source: str, source_ref: str = "") -> Lead:

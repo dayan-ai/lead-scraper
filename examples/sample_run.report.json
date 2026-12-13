@@ -7,9 +7,10 @@
   },
   "enricher": "template",
   "sink": "none",
-  "started_at": "2026-12-11T02:18:20+00:00",
-  "finished_at": "2026-12-11T02:18:20+00:00",
+  "started_at": "2026-12-12T20:48:36+00:00",
+  "finished_at": "2026-12-12T20:48:36+00:00",
   "fetched": 22,
+  "input_truncated": false,
   "rejected": [
     {
       "ref": "sample:row 15",
@@ -33,8 +34,11 @@
       "against": "earlier in this batch"
     }
   ],
+  "over_limit": 0,
   "enriched": 19,
   "enrichment_failed": 0,
+  "not_drafted": 0,
+  "review_flagged": 0,
   "saved": 0,
   "notes": [
     "ignored columns that may hold personal data: email, owner_name"

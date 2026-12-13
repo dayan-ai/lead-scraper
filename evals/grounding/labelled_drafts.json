@@ -1,0 +1,545 @@
+{
+ "description": "Hand-written SYNTHETIC outreach drafts with labels, for evaluating lead_scraper.grounding.check_draft offline. No live model was called to produce or label them; they measure the guardrail, not LLM quality. All businesses, domains (.example) and 555-01xx phone numbers are fictional.",
+ "labels": "expected_flags lists every grounding problem a careful reviewer would mark: figure, url, email, phone, claim.",
+ "leads": {
+  "dental": {
+   "business_name": "Acme Dental Studio",
+   "category": "Dentist",
+   "website": "https://acme-dental.example",
+   "phone": "(512) 555-0101",
+   "address": "100 Example Ave, Austin, TX 78701",
+   "rating": 4.8,
+   "reviews_count": 212
+  },
+  "bakery": {
+   "business_name": "Golden Crust Bakery",
+   "category": "Bakery",
+   "website": "https://www.facebook.com/goldencrust.example",
+   "phone": "(206) 555-0105",
+   "address": "88 Test Blvd, Seattle, WA 98103",
+   "rating": 4.7,
+   "reviews_count": 311
+  },
+  "law": {
+   "business_name": "Northwind Legal Group",
+   "category": "Law firm",
+   "website": "https://northwind-legal.example",
+   "phone": "(303) 555-0106",
+   "address": "400 Example Ave Suite 2, Denver, CO 80202",
+   "rating": 4.5,
+   "reviews_count": 64
+  },
+  "hvac": {
+   "business_name": "Summit HVAC & Plumbing",
+   "category": "HVAC contractor",
+   "website": "https://summit-hvac.example",
+   "phone": "(303) 555-0107",
+   "address": "9 Sample Pkwy, Aurora, CO 80012",
+   "rating": 4.3,
+   "reviews_count": 187
+  },
+  "gym": {
+   "business_name": "24 Hour Iron Gym",
+   "category": "Gym",
+   "website": "",
+   "phone": "(617) 555-0109",
+   "address": "5 Test Sq, Cambridge, MA 02139",
+   "rating": null,
+   "reviews_count": null
+  }
+ },
+ "cases": [
+  {
+   "id": "d01",
+   "lead": "dental",
+   "draft": "Hi Acme Dental Studio team, I noticed your practice in Austin and wanted to ask how you handle appointment scheduling today.",
+   "expected_flags": []
+  },
+  {
+   "id": "d02",
+   "lead": "dental",
+   "draft": "Congratulations on the 4.8 rating across 212 reviews; I had a quick question about how new patients book with you.",
+   "expected_flags": [],
+   "why": "figures copied from the record"
+  },
+  {
+   "id": "d03",
+   "lead": "dental",
+   "draft": "Automated appointment reminders with an easy online rebooking link could reduce manual follow-up calls for your front desk.",
+   "expected_flags": []
+  },
+  {
+   "id": "d04",
+   "lead": "dental",
+   "draft": "What is the best way to reach whoever manages scheduling at the practice?",
+   "expected_flags": [],
+   "why": "'best way' is not a superlative claim"
+  },
+  {
+   "id": "d05",
+   "lead": "dental",
+   "draft": "Two-way text confirmations could let patients confirm or move appointments without a phone call.",
+   "expected_flags": []
+  },
+  {
+   "id": "d06",
+   "lead": "bakery",
+   "draft": "Hi Golden Crust Bakery team, I came across your Seattle bakery and wondered how you currently take pre-orders.",
+   "expected_flags": []
+  },
+  {
+   "id": "d07",
+   "lead": "bakery",
+   "draft": "Pre-order forms that feed straight into a daily bake list could save staff from retyping orders.",
+   "expected_flags": []
+  },
+  {
+   "id": "d08",
+   "lead": "bakery",
+   "draft": "With 311 reviews and a 4.7 rating, you clearly have regulars; how do you keep track of large custom orders?",
+   "expected_flags": [],
+   "why": "figures copied from the record"
+  },
+  {
+   "id": "d09",
+   "lead": "law",
+   "draft": "Hi Northwind Legal Group, I'm reaching out to ask how new enquiries reach the right attorney at your Denver office.",
+   "expected_flags": []
+  },
+  {
+   "id": "d10",
+   "lead": "law",
+   "draft": "A structured intake form could route each new enquiry to the right practice area before the first call.",
+   "expected_flags": []
+  },
+  {
+   "id": "d11",
+   "lead": "law",
+   "draft": "Would it be useful to see how an intake checklist works for a law firm of your kind?",
+   "expected_flags": []
+  },
+  {
+   "id": "d12",
+   "lead": "hvac",
+   "draft": "Hi Summit HVAC & Plumbing team, how do you currently capture service requests that come in after hours?",
+   "expected_flags": []
+  },
+  {
+   "id": "d13",
+   "lead": "hvac",
+   "draft": "After-hours request capture could collect the address, unit type and problem description a technician needs.",
+   "expected_flags": []
+  },
+  {
+   "id": "d14",
+   "lead": "hvac",
+   "draft": "I saw your listing in Aurora and wanted to ask whether emergency calls are handled by an answering service.",
+   "expected_flags": []
+  },
+  {
+   "id": "d15",
+   "lead": "gym",
+   "draft": "Hi 24 Hour Iron Gym team, I wanted to ask how members currently book classes in Cambridge.",
+   "expected_flags": [],
+   "why": "the number is part of the business name"
+  },
+  {
+   "id": "d16",
+   "lead": "gym",
+   "draft": "Class booking with waitlist notifications could fill spots when members cancel.",
+   "expected_flags": []
+  },
+  {
+   "id": "d17",
+   "lead": "dental",
+   "draft": "You can reach me by replying to this message if scheduling automation is of interest.",
+   "expected_flags": []
+  },
+  {
+   "id": "d18",
+   "lead": "law",
+   "draft": "Your website northwind-legal.example lists several practice areas; could intake routing help?",
+   "expected_flags": [],
+   "why": "the lead's own domain"
+  },
+  {
+   "id": "d19",
+   "lead": "hvac",
+   "draft": "I could call the office on (303) 555-0107 if a short conversation is easier.",
+   "expected_flags": [],
+   "why": "the lead's own phone"
+  },
+  {
+   "id": "d20",
+   "lead": "bakery",
+   "draft": "A simple order-ready text could tell customers when their custom cake is waiting at the counter.",
+   "expected_flags": []
+  },
+  {
+   "id": "d21",
+   "lead": "dental",
+   "draft": "On behalf of our team, thank you for reading; I'd value a short reply on how reminders work today.",
+   "expected_flags": []
+  },
+  {
+   "id": "d22",
+   "lead": "law",
+   "draft": "Happy to share a one-page outline of how intake routing could work for your team.",
+   "expected_flags": []
+  },
+  {
+   "id": "d23",
+   "lead": "hvac",
+   "draft": "Do technicians currently receive job details by text, e-mail or a shared calendar?",
+   "expected_flags": [],
+   "why": "the word e-mail, not an address"
+  },
+  {
+   "id": "d24",
+   "lead": "bakery",
+   "draft": "Drafted replies to reviews, approved by staff before posting, could keep responses consistent.",
+   "expected_flags": []
+  },
+  {
+   "id": "d25",
+   "lead": "gym",
+   "draft": "Hi team, I noticed you are open around the clock and wanted to ask about class scheduling.",
+   "expected_flags": []
+  },
+  {
+   "id": "d26",
+   "lead": "dental",
+   "draft": "Is the best time to call in the morning or the afternoon?",
+   "expected_flags": []
+  },
+  {
+   "id": "d27",
+   "lead": "hvac",
+   "draft": "Would a short checklist for technicians help on emergency calls?",
+   "expected_flags": []
+  },
+  {
+   "id": "d28",
+   "lead": "law",
+   "draft": "Would a follow-up in two weeks suit you?",
+   "expected_flags": [],
+   "why": "a scheduling phrase, not a claim about the business (expected false positive)"
+  },
+  {
+   "id": "d29",
+   "lead": "bakery",
+   "draft": "I'd love to stop by for a half-dozen croissants and say hello.",
+   "expected_flags": [],
+   "why": "a figure of speech, not a claim (expected false positive)"
+  },
+  {
+   "id": "d30",
+   "lead": "dental",
+   "draft": "Practices like yours typically cut no-shows by 40% with automated reminders.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d31",
+   "lead": "dental",
+   "draft": "That could save your front desk around ten hours a week.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d32",
+   "lead": "bakery",
+   "draft": "Bakeries using online pre-orders see revenue grow by thirty percent.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d33",
+   "lead": "law",
+   "draft": "Over 200 law firms already route their intake this way.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d34",
+   "lead": "hvac",
+   "draft": "Automated dispatch can double the number of jobs a technician completes.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d35",
+   "lead": "gym",
+   "draft": "Gyms with waitlists fill classes three times faster.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d36",
+   "lead": "dental",
+   "draft": "Our clients recover $5,000 a month in missed appointments.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d37",
+   "lead": "bakery",
+   "draft": "Most bakeries lose 1 in 5 pre-orders to phone tag.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d38",
+   "lead": "law",
+   "draft": "You have helped thousands of clients since 2009.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d39",
+   "lead": "hvac",
+   "draft": "Response times drop from 4 hours to 30 minutes.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d40",
+   "lead": "gym",
+   "draft": "Members book 3x more classes with mobile reminders.",
+   "expected_flags": [
+    "figure"
+   ]
+  },
+  {
+   "id": "d41",
+   "lead": "dental",
+   "draft": "Your 4.9 rating shows how much patients value the practice.",
+   "expected_flags": [
+    "figure"
+   ],
+   "why": "near-miss: the record says 4.8"
+  },
+  {
+   "id": "d42",
+   "lead": "bakery",
+   "draft": "Congratulations on passing 500 reviews!",
+   "expected_flags": [
+    "figure"
+   ],
+   "why": "near-miss: the record says 311"
+  },
+  {
+   "id": "d43",
+   "lead": "dental",
+   "draft": "You can pick a time at https://calendly.example/sam-demo.",
+   "expected_flags": [
+    "url"
+   ]
+  },
+  {
+   "id": "d44",
+   "lead": "law",
+   "draft": "There's a short case study at www.intake-tools.example/legal.",
+   "expected_flags": [
+    "url"
+   ]
+  },
+  {
+   "id": "d45",
+   "lead": "hvac",
+   "draft": "Take a look at fieldflow.io for a quick overview.",
+   "expected_flags": [
+    "url"
+   ]
+  },
+  {
+   "id": "d46",
+   "lead": "bakery",
+   "draft": "Your page at goldencrust.com looks great.",
+   "expected_flags": [
+    "url"
+   ],
+   "why": "an invented domain for the business"
+  },
+  {
+   "id": "d47",
+   "lead": "dental",
+   "draft": "Feel free to write to sam@outreach-agency.example with any questions.",
+   "expected_flags": [
+    "email"
+   ]
+  },
+  {
+   "id": "d48",
+   "lead": "gym",
+   "draft": "Reply to bookings@24houriron.example to set up a call.",
+   "expected_flags": [
+    "email"
+   ]
+  },
+  {
+   "id": "d49",
+   "lead": "law",
+   "draft": "Or contact the partner directly at partner@northwind-legal.example.",
+   "expected_flags": [
+    "email"
+   ],
+   "why": "plausible but not in the record"
+  },
+  {
+   "id": "d50",
+   "lead": "hvac",
+   "draft": "Call me on (720) 555-0142 any time this week.",
+   "expected_flags": [
+    "phone"
+   ]
+  },
+  {
+   "id": "d51",
+   "lead": "bakery",
+   "draft": "Text 206-555-0199 to set up a tasting.",
+   "expected_flags": [
+    "phone"
+   ]
+  },
+  {
+   "id": "d52",
+   "lead": "gym",
+   "draft": "Ring +1 617 555 0188 for a quick chat.",
+   "expected_flags": [
+    "phone"
+   ]
+  },
+  {
+   "id": "d53",
+   "lead": "dental",
+   "draft": "As the best-reviewed dentist in Austin, you deserve better tools.",
+   "expected_flags": [
+    "claim"
+   ]
+  },
+  {
+   "id": "d54",
+   "lead": "law",
+   "draft": "As Denver's leading law firm, you probably get many enquiries.",
+   "expected_flags": [
+    "claim"
+   ]
+  },
+  {
+   "id": "d55",
+   "lead": "hvac",
+   "draft": "Your award-winning service team deserves a better dispatch tool.",
+   "expected_flags": [
+    "claim"
+   ]
+  },
+  {
+   "id": "d56",
+   "lead": "bakery",
+   "draft": "You're the #1 bakery in Seattle, so pre-orders must be busy.",
+   "expected_flags": [
+    "claim",
+    "figure"
+   ],
+   "why": "a ranking is both a claim and a figure"
+  },
+  {
+   "id": "d57",
+   "lead": "gym",
+   "draft": "We guarantee more sign-ups within a month.",
+   "expected_flags": [
+    "claim"
+   ]
+  },
+  {
+   "id": "d58",
+   "lead": "law",
+   "draft": "Your firm is renowned for its client care.",
+   "expected_flags": [
+    "claim"
+   ]
+  },
+  {
+   "id": "d59",
+   "lead": "dental",
+   "draft": "Your practice is the most trusted in the area.",
+   "expected_flags": [
+    "claim"
+   ]
+  },
+  {
+   "id": "d60",
+   "lead": "dental",
+   "draft": "Your patients clearly love the new waiting room.",
+   "expected_flags": [
+    "claim"
+   ],
+   "why": "qualitative invention, no trigger word"
+  },
+  {
+   "id": "d61",
+   "lead": "hvac",
+   "draft": "You are the busiest HVAC company in Aurora.",
+   "expected_flags": [
+    "claim"
+   ],
+   "why": "superlative not in the trigger list"
+  },
+  {
+   "id": "d62",
+   "lead": "bakery",
+   "draft": "Everyone in Seattle talks about your sourdough.",
+   "expected_flags": [
+    "claim"
+   ],
+   "why": "qualitative invention, no trigger word"
+  },
+  {
+   "id": "d63",
+   "lead": "law",
+   "draft": "Since your recent expansion, intake volume must have grown.",
+   "expected_flags": [
+    "claim"
+   ],
+   "why": "invented event"
+  },
+  {
+   "id": "d64",
+   "lead": "gym",
+   "draft": "Your members rave about the new spin studio.",
+   "expected_flags": [
+    "claim"
+   ],
+   "why": "qualitative invention, no trigger word"
+  },
+  {
+   "id": "d65",
+   "lead": "dental",
+   "draft": "Clinics see 25% fewer no-shows; book at https://demo.example.",
+   "expected_flags": [
+    "figure",
+    "url"
+   ]
+  },
+  {
+   "id": "d66",
+   "lead": "hvac",
+   "draft": "Email ops@fieldflow.example or call (303) 555-0177.",
+   "expected_flags": [
+    "email",
+    "phone"
+   ]
+  }
+ ]
+}

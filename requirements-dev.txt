@@ -1,4 +1,6 @@
 -r requirements.txt
 pytest>=8,<10
 pytest-cov>=5,<8
-ruff>=0.6,<1
+# Linters and the type checker are pinned exactly so CI and local runs agree.
+ruff==0.17.7
+mypy==2.4.1
