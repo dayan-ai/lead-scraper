@@ -1,21 +1,21 @@
 # Publishing to PyPI (maintainers)
 
-Nothing has been published to PyPI yet; the name `lead-scraper` was unclaimed on 2026-12-13. Publishing uses PyPI
-Trusted Publishing from the manual workflow [`.github/workflows/publish.yml`](../.github/workflows/publish.yml),
-so no API token is ever created or stored.
+**Status:** v0.3.0 is on PyPI at <https://pypi.org/project/lead-scraper/> (`pip install lead-scraper`). It was
+published on 2026-12-14 by the manual workflow [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
+through PyPI Trusted Publishing, so no API token was created or stored.
 
 ## What gets published
 
-The workflow checks out a release tag, builds the wheel and source distribution, runs `twine check --strict`, and
-uploads both. Publish the tag that matches the GitHub Release: **`v0.3.0`** (Pakistan snapshot search; it does not
-contain the live search on `main`). A version on PyPI is permanent: files cannot be replaced once uploaded, so
-publish only a tag you have checked.
+The workflow checks out the release tag you enter, builds the wheel and source distribution, runs
+`twine check --strict`, and uploads both. A version on PyPI is permanent: its files cannot be replaced, so a fix
+needs a new version number. Publish only a tag you have checked.
 
-## One-time setup
+## One-time setup (done for v0.3.0)
 
-1. Create an account at <https://pypi.org/account/register/> and turn on two-factor authentication (PyPI requires
-   it for uploads).
-2. On PyPI, open **Your account → Publishing → Add a new pending publisher → GitHub** and enter exactly:
+Kept for reference; nothing here needs repeating for later releases.
+
+1. A PyPI account with two-factor authentication (PyPI requires it for uploads).
+2. A trusted publisher on PyPI (**Your account → Publishing**) for GitHub, with exactly:
 
    | Field | Value |
    |---|---|
@@ -25,26 +25,30 @@ publish only a tag you have checked.
    | Workflow name | `publish.yml` |
    | Environment name | `pypi` |
 
-3. On GitHub, open **Settings → Environments → New environment**, name it `pypi`. Recommended: under
-   *Deployment protection rules* add yourself as a required reviewer, and under *Deployment branches and tags*
-   allow only `main` (the workflow is started from `main` and checks out the tag you enter).
+3. A GitHub environment named `pypi` (**Settings → Environments**). Recommended: a required reviewer under
+   *Deployment protection rules*, and only `main` under *Deployment branches and tags* (the workflow is started
+   from `main` and checks out the tag you enter).
 
-## Publish
+## Publishing a later release
 
-1. GitHub → **Actions → Publish to PyPI → Run workflow**, keep *Use workflow from* `main`, enter tag `v0.3.0`,
-   and run it. Approve the `pypi` deployment if you added yourself as a reviewer.
-2. Check <https://pypi.org/project/lead-scraper/>, then test in a clean environment:
+1. On a branch, set the new version in `pyproject.toml` and `lead_scraper/__init__.py`, and move the CHANGELOG's
+   *Unreleased* entries under it. Merge through a pull request (`main` is protected).
+2. Tag the merge commit (`git tag -a vX.Y.Z -m "Lead Scraper X.Y.Z"`), push the tag, and create the GitHub Release.
+3. GitHub → **Actions → Publish to PyPI → Run workflow**, keep *Use workflow from* `main`, enter the tag, and run it.
+   Approve the `pypi` deployment if it requires a reviewer.
+4. Check <https://pypi.org/project/lead-scraper/>, then test in a clean environment:
 
    ```bash
    python -m venv pypi-check && . pypi-check/bin/activate     # Windows: pypi-check\Scripts\activate
-   pip install lead-scraper==0.3.0
+   pip install lead-scraper==X.Y.Z
    lead-scraper run --city Lahore --category amenity=restaurant --out lahore.csv
    ```
 
 ## Notes
 
-- CI builds the files from the tag, so their SHA-256 checksums can differ from the files attached to the GitHub
-  Release; both are built from the same commit.
-- The v0.3.0 README uses relative image and document links, which PyPI cannot resolve: the project page will
-  show the text without screenshots. A later release can switch those links to absolute URLs.
+- PyPI's 0.3.0 files were built by CI from tag `v0.3.0`, so their SHA-256 checksums differ from the files attached
+  to the GitHub Release, which were built separately from the same source tree. PyPI lists its own checksums under
+  *Download files*.
+- The 0.3.0 README on PyPI uses relative image links, so its project page shows the text without the screenshots.
+  A later release can switch those links to absolute URLs.
 - Branch protection on `main` does not affect this workflow; it runs only when started by hand.

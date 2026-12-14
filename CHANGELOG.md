@@ -12,7 +12,8 @@ All notable changes to this project are documented here. The format is based on
   geocoding plus one rate-limited Overpass query per run on a single endpoint (`OSM_OVERPASS_URL`, default
   overpass-api.de), retried on that endpoint only.
 - The public dashboard accepts an authorized CSV import, processed in memory and never stored.
-- PyPI publishing instructions for maintainers (`docs/PUBLISHING.md`); nothing is published yet.
+- Installation from PyPI in the README (`pip install lead-scraper` and the optional extras); v0.3.0 has been on
+  PyPI since 2026-12-14. Publishing instructions for maintainers are in `docs/PUBLISHING.md`.
 
 ### Changed
 
