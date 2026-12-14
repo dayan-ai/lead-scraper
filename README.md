@@ -2,7 +2,8 @@
 
 [![CI](https://github.com/dayan-ai/lead-scraper/actions/workflows/ci.yml/badge.svg)](https://github.com/dayan-ai/lead-scraper/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/dayan-ai/lead-scraper)](https://github.com/dayan-ai/lead-scraper/releases)
-![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-blue)
+[![PyPI](https://img.shields.io/pypi/v/lead-scraper)](https://pypi.org/project/lead-scraper/)
+[![Python versions](https://img.shields.io/pypi/pyversions/lead-scraper)](https://pypi.org/project/lead-scraper/)
 [![License: MIT](https://img.shields.io/badge/code-MIT-green)](LICENSE)
 
 Find real businesses by category and location, clean and de-duplicate them, draft outreach notes for a person to
@@ -11,10 +12,11 @@ review, and export the result as CSV, JSON or a Google Sheet. Discovery runs on 
 **No web scraper is included**, and only business fields are read.
 
 **Live app:** [lead-pipeline.streamlit.app](https://lead-pipeline.streamlit.app/) (public, rate-limited configuration).
+**Install:** `pip install lead-scraper` from [PyPI](https://pypi.org/project/lead-scraper/) (v0.3.0; see [Quick start](#quick-start)).
 
 ### What is available where
 
-| Capability | [v0.3.0 release](https://github.com/dayan-ai/lead-scraper/releases/tag/v0.3.0) | Current `main` (unreleased) | Public app |
+| Capability | [v0.3.0](https://github.com/dayan-ai/lead-scraper/releases/tag/v0.3.0) (GitHub release and [PyPI](https://pypi.org/project/lead-scraper/)) | Current `main` (unreleased) | Public app |
 |---|---|---|---|
 | Pakistan snapshot search, contact filter, CSV/JSON export | yes | yes | yes (paged, 500 results max) |
 | Import an authorized CSV | CLI and local dashboard | CLI and local dashboard | yes, in memory only |
@@ -82,26 +84,54 @@ are mapped more completely than others. To rebuild: `pip install -e ".[osm-build
 
 ## Quick start
 
+### Install from PyPI
+
+Requires Python 3.10–3.13. The package includes the Pakistan snapshot and has no required dependencies.
+
 ```bash
+pip install lead-scraper
+lead-scraper run --city Lahore --category amenity=restaurant --out lahore.csv
+```
+
+The second command writes `lahore.csv` with the first 20 new leads (`--max-results` raises that, up to 1000) and
+prints a run summary with the OpenStreetMap attribution. More commands are under [CLI examples](#cli-examples).
+
+Optional extras (keep the quotes, so the shell leaves the brackets alone):
+
+| Command | Adds |
+|---|---|
+| `pip install "lead-scraper[ai]"` | Groq AI drafts: `--enricher groq`, with `GROQ_API_KEY` set |
+| `pip install "lead-scraper[sheets]"` | Google Sheets export: `--sheet`, with `GOOGLE_SHEET_NAME` and a service-account file |
+| `pip install "lead-scraper[dotenv]"` | Settings read from a `.env` file in the working directory |
+| `pip install "lead-scraper[dashboard]"` | Streamlit and pandas for the dashboard. The dashboard itself (`app.py`) is not in the package; run it from a clone |
+| `pip install "lead-scraper[dashboard,ai,sheets,dotenv]"` | All of the above |
+
+The `osm-build` and `dev` extras are for working on the project from a clone.
+
+### Run from a clone (dashboard and development)
+
+```bash
+git clone https://github.com/dayan-ai/lead-scraper.git && cd lead-scraper
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt -e .             # or: pip install -e ".[dashboard,ai,sheets,dotenv]"
 streamlit run app.py                                 # http://localhost:8501, bound to localhost only
 ```
 
-Or install the wheel from the [latest release](https://github.com/dayan-ai/lead-scraper/releases) (it includes the
-dataset): `pip install lead_scraper-0.3.0-py3-none-any.whl`, then `lead-scraper --help`.
+PyPI has v0.3.0; a clone of `main` also has the unreleased changes listed under
+[What is available where](#what-is-available-where). The v0.3.0 wheel and source package are also attached to the
+[GitHub release](https://github.com/dayan-ai/lead-scraper/releases/tag/v0.3.0).
 
 ### CLI examples
 
 ```bash
-lead-scraper run --source osm-live --category dentist --city Austin --country USA --out austin.csv   # main only
+lead-scraper run --source osm-live --category dentist --city Austin --country USA --out austin.csv   # main only, not in v0.3.0
 lead-scraper run --city Lahore --category amenity=restaurant --out lahore.csv --json-out lahore.json
 lead-scraper run --city Karachi --keyword dental --max-results 50 --report run.json
 lead-scraper run --source csv --csv my_list.csv --existing lahore.csv --out new.csv   # skip known leads
 lead-scraper run --source sample --enricher template                                 # offline synthetic run
 ```
 
-`python -m lead_scraper` works the same without installing. Exit status: **0** success, **1** the run reported
+From a clone, `python -m lead_scraper` works the same without installing. Exit status: **0** success, **1** the run reported
 errors (the CSV is still written), **2** bad arguments or configuration (checked before any work).
 
 ### Dashboard
