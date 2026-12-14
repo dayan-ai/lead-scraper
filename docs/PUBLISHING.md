@@ -32,11 +32,17 @@ Kept for reference; nothing here needs repeating for later releases.
 ## Publishing a later release
 
 1. On a branch, set the new version in `pyproject.toml` and `lead_scraper/__init__.py`, and move the CHANGELOG's
-   *Unreleased* entries under it. Merge through a pull request (`main` is protected).
-2. Tag the merge commit (`git tag -a vX.Y.Z -m "Lead Scraper X.Y.Z"`), push the tag, and create the GitHub Release.
-3. GitHub → **Actions → Publish to PyPI → Run workflow**, keep *Use workflow from* `main`, enter the tag, and run it.
+   *Unreleased* entries under it.
+2. In the same pull request, update the README's release-specific text (search it for the previous version, e.g.
+   `grep -n "0\.3\.0" README.md`):
+   the version in the **Install** line; the release column of *What is available where* (heading, link, and which
+   features the release now includes); the PyPI version and release link at the end of *Run from a clone*; and
+   any `not in vX.Y.Z` comments in *CLI examples*. Dated verification notes, such as the live acceptance results,
+   stay as they are. Merge the pull request (`main` is protected).
+3. Tag the merge commit (`git tag -a vX.Y.Z -m "Lead Scraper X.Y.Z"`), push the tag, and create the GitHub Release.
+4. GitHub → **Actions → Publish to PyPI → Run workflow**, keep *Use workflow from* `main`, enter the tag, and run it.
    Approve the `pypi` deployment if it requires a reviewer.
-4. Check <https://pypi.org/project/lead-scraper/>, then test in a clean environment:
+5. Check <https://pypi.org/project/lead-scraper/>, then test in a clean environment:
 
    ```bash
    python -m venv pypi-check && . pypi-check/bin/activate     # Windows: pypi-check\Scripts\activate
